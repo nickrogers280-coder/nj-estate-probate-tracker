@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New Jersey Estate &amp; Probate Tracker</title>
+<meta name="claude:search" content="A private map and list of recent New Jersey estate and probate filings, matched to the property each decedent owned by block and lot. Filter by county, property class and match confidence, click a pin for parcel details, or search the full case list. A probate lead map, like a foreclosure or pre-foreclosure tracker, for real estate brokers.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f4efe9);--mute:light-dark(#5d5d5d,#b4aaa2);--line:light-dark(#e4e1dc,#2d2622);--acc:#ff4a1c;--land:light-dark(#f4f2ee,#1c1613);--edge:light-dark(#cfcac2,#3a312b);--chip:light-dark(#f1eeea,#211a16)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:28px 0 18px;border-bottom:1px solid var(--line)}
+header h1{font-size:clamp(32px,5vw,52px)}
+header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:20px}
+.stat .big{font-size:40px}.stat .big.acc{color:var(--acc)}
+.stat span{display:block;color:var(--mute);font-size:14px}
+</style>
+<header><div class="wrap">
+  <h1>Estates filed in the last 90 days, mapped to the property behind them</h1>
+  <p id="sub">Loading cases…</p>
+  <div class="stats" id="stats"></div>
+</div></header>
+
+<style>
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px 0}
+.ctrl label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+select,input{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink)}
+select:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+.tabs{display:flex;gap:6px;margin-left:auto}
+.tabs button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+</style>
+<div class="wrap">
+  <div class="ctrl">
+    <label>County<select id="fCounty"><option value="">All six counties</option></select></label>
+    <label>Property<select id="fClass">
+      <option value="">All property types</option><option value="2">Residential (2)</option><option value="1">Vacant land (1)</option>
+      <option value="3">Farm (3A/3B)</option><option value="4">Commercial / industrial / apartments (4A/4B/4C)</option><option value="15">Exempt (15)</option>
+    </select></label>
+    <label>Match<select id="fConf"><option value="">Any match</option><option value="likely">Likely only</option></select></label>
+    <label style="flex:1 1 200px">Search<input id="fQ" type="search" placeholder="Name, town, address, docket"></label>
+    <div class="tabs" role="group" aria-label="View">
+      <button id="tMap" aria-pressed="true">Map</button><button id="tList" aria-pressed="false">All cases</button>
+    </div>
+  </div>
+</div>
+
+<style>
+.mapview{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#map{height:min(72vh,760px);background:var(--bg)}
+.side{border-left:1px solid var(--line);height:min(72vh,760px);overflow:auto}
+.side h2{font-size:22px;padding:14px 16px 6px}
+.item{padding:12px 16px;border-top:1px solid var(--line);cursor:pointer}
+.item:hover,.item.on{background:var(--chip)}
+.item b{display:block}.item small{color:var(--mute);display:block}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--chip);margin:4px 4px 0 0}
+.pill.acc{background:var(--acc);color:#fff}
+.legend{display:flex;flex-wrap:wrap;gap:14px;padding:10px 0;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
+.leaflet-container{font:inherit}
+.leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45}
+.leaflet-popup-content b{font-size:15px}
+.muni-label{background:none;border:0;box-shadow:none;color:var(--mute);font-size:11px}
+@media(max-width:900px){.mapview{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line);height:auto;max-height:60vh}#map{height:60vh}}
+</style>
+<section id="vMap">
+  <div class="mapview">
+    <div id="map" role="region" aria-label="Map of matched parcels"></div>
+    <aside class="side"><h2 id="sideH">Matched parcels</h2><div id="side"></div></aside>
+  </div>
+  <div class="wrap legend" id="legend"></div>
+</section>
+
+<style>
+#vList{display:none;padding-bottom:30px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--bg)}
+td small{color:var(--mute)}
+.more{margin:14px 0;font:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<section id="vList"><div class="wrap">
+  <p id="listNote" style="color:var(--mute)"></p>
+  <table class="stack"><thead><tr><th>Decedent</th><th>County / town</th><th>Case</th><th>Dates</th><th>Property</th></tr></thead><tbody id="rows"></tbody></table>
+  <button class="more" id="more">Show more</button>
+</div></section>
+
+<style>
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);font-size:14px}
+footer h2{font-size:24px;color:var(--ink);margin-bottom:8px}
+footer ul{padding-left:18px;margin:6px 0}
+</style>
+<footer><div class="wrap">
+  <h2>How to read this</h2>
+  <ul>
+    <li>Cases come from each county Surrogate's public estate index: filings or dates of death since <span id="since"></span>. Hudson is not yet included: its index blocked automated lookups and hides open estates.</li>
+    <li>Properties are matched by the decedent's name against county tax-board owner records. "Likely" means one property matched the name; "possible" means several did, or the decedent is a co-owner. Confirm ownership on the deed before any outreach.</li>
+    <li>Owner matching is live for Morris only so far. Middlesex, Camden and Burlington cases are listed but not yet mapped: their owner-search sites were throttling or down for maintenance during this pull.</li>
+    <li>Contact the executor or the estate's attorney, not the family, and only after the estate is filed.</li>
+  </ul>
+  <p id="gen"></p>
+</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = v => v ? '$' + Number(v).toLocaleString('en-US') : '';
+const COL = {'1':'#ff4a1c','2':'#3a3a3a','3A':'#2f7d4a','3B':'#2f7d4a','4A':'#1f5fbf','4B':'#7a3fb8','4C':'#1f5fbf'};
+const colr = c => COL[c] || (String(c||'').startsWith('15') ? '#9a8f86' : '#3a3a3a');
+const clsGroup = c => { c = String(c||''); return c.startsWith('15') ? '15' : c.startsWith('3') ? '3' : c.startsWith('4') ? '4' : c; };
+let DATA = null, PINS = [], markers = [], shown = 60, map, layer;
+
+$('legend').innerHTML = [['#3a3a3a','Residential'],['#ff4a1c','Vacant land'],['#2f7d4a','Farm'],['#1f5fbf','Commercial / apartments'],['#7a3fb8','Industrial'],['#9a8f86','Exempt']]
+  .map(([c,t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+
+function filters(){ return {co:$('fCounty').value, cl:$('fClass').value, cf:$('fConf').value, q:$('fQ').value.trim().toLowerCase()}; }
+function caseHit(c, f){
+  if (f.co && c.county !== f.co) return false;
+  if (f.q){ const hay = [c.name,c.town,c.docket,c.type,...c.parcels.map(p=>p.addr+' '+p.muni)].join(' ').toLowerCase(); if (!hay.includes(f.q)) return false; }
+  return true;
+}
+function pinHit(p, f){
+  if (f.cl && clsGroup(p.cls) !== f.cl) return false;
+  if (f.cf && p.conf !== f.cf) return false;
+  return true;
+}
+function popup(c, p){
+  return `<b>${esc(p.addr)}</b><br>${esc(p.muni)} · Block ${esc(p.block)} Lot ${esc(p.lot)}${p.qual?' '+esc(p.qual):''}<br>`+
+    `${esc(p.clsName||'')} ${p.cls?'('+esc(p.cls)+')':''}${p.acres?' · '+Number(p.acres).toFixed(2)+' ac':''}${p.built?' · built '+esc(p.built):''}<br>`+
+    `${p.value?'Assessed '+money(p.value)+'<br>':''}<hr style="border:0;border-top:1px solid #ddd">`+
+    `<b>Estate of ${esc(c.name)}</b><br>${esc(c.type)}<br>Docket ${esc(c.docket)}${c.issued?' · issued '+esc(c.issued):''}${c.dod?' · DOD '+esc(c.dod):''}<br>`+
+    `Owner of record: ${esc(p.owner)}<br><span class="pill ${p.conf==='likely'?'acc':''}">${esc(p.conf)} match</span>`;
+}
+function render(){
+  const f = filters();
+  const cs = DATA.cases.filter(c => caseHit(c, f));
+  // map
+  layer.clearLayers(); markers = [];
+  const vis = [];
+  cs.forEach(c => c.parcels.forEach(p => { if (p.lat && pinHit(p, f)) vis.push([c,p]); }));
+  vis.forEach(([c,p], i) => {
+    const m = L.circleMarker([p.lat,p.lon], {radius: p.cls==='2'?6:9, color:'#fff', weight:1.5, fillColor:colr(p.cls), fillOpacity:.92})
+      .bindPopup(popup(c,p)).addTo(layer);
+    m.on('click', () => { document.querySelectorAll('.item.on').forEach(x=>x.classList.remove('on')); const el=document.getElementById('it'+i); if(el){el.classList.add('on'); el.scrollIntoView({block:'nearest'});} });
+    markers.push(m);
+  });
+  $('sideH').textContent = `${vis.length} matched ${vis.length===1?'parcel':'parcels'}`;
+  const res = p => p.cls === '2' ? 1 : 0;
+  const order = vis.map((v,i)=>[v,i]).sort((a,b) => (res(a[0][1]) - res(b[0][1])) || ((b[0][1].value||0) - (a[0][1].value||0)));
+  $('side').innerHTML = order.map(([[c,p],i]) =>
+    `<div class="item" id="it${i}" data-i="${i}"><b>${esc(p.addr)}</b><small>${esc(p.muni)} · Block ${esc(p.block)} Lot ${esc(p.lot)}</small>`+
+    `<small>Estate of ${esc(c.name)} · ${esc(c.issued||c.dod)}</small>`+
+    `<span class="pill" style="background:${colr(p.cls)};color:#fff">${esc(p.clsName||p.cls||'')}</span>${p.value?`<span class="pill">${money(p.value)}</span>`:''}<span class="pill ${p.conf==='likely'?'acc':''}">${esc(p.conf)}</span></div>`).join('')
+    || '<p style="padding:0 16px;color:var(--mute)">No matched parcels for these filters. Middlesex, Camden and Burlington cases are in “All cases” until their owner matching runs.</p>';
+  // list
+  const rows = cs.slice(0, shown);
+  $('rows').innerHTML = rows.map(c => {
+    const pr = c.parcels.length ? c.parcels.map(p => `${esc(p.addr)}, ${esc(p.muni)}<br><small>Block ${esc(p.block)} Lot ${esc(p.lot)} · ${esc(p.clsName||'')}${p.value?' · '+money(p.value):''} · ${esc(p.conf)}</small>`).join('<br>') : '<small>Not matched yet</small>';
+    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.county)}<br><small>${esc(c.town)}</small></td><td>${esc(c.type)}<br><small>${esc(c.docket)}</small></td>`+
+      `<td>${c.issued?'Issued '+esc(c.issued)+'<br>':''}${c.dod?'<small>DOD '+esc(c.dod)+'</small>':''}</td><td>${pr}</td></tr>`;
+  }).join('');
+  $('listNote').textContent = `${cs.length.toLocaleString()} cases match these filters.`;
+  $('more').style.display = cs.length > shown ? '' : 'none';
+}
+function stats(){
+  const cs = DATA.cases, m = cs.filter(c=>c.parcels.length);
+  const pins = cs.flatMap(c=>c.parcels).filter(p=>p.lat);
+  const nonres = pins.filter(p=>p.cls && p.cls!=='2').length;
+  const nCo = new Set(cs.map(c=>c.county)).size;
+  $('stats').innerHTML = [
+    [cs.length.toLocaleString(),`estate cases, ${nCo} counties`],
+    [m.length.toLocaleString(),'decedents matched to property'],
+    [pins.length.toLocaleString(),'parcels on the map'],
+    [nonres,'land, farm or commercial parcels', true]
+  ].map(([n,t,a]) => `<div class="stat"><div class="big ${a?'acc':''}">${n}</div><span>${t}</span></div>`).join('');
+  const by = {}; cs.forEach(c => by[c.county]=(by[c.county]||0)+1);
+  $('sub').textContent = Object.entries(by).map(([k,v])=>`${k} ${v}`).join(' · ') + `. Data pulled ${DATA.generated}.`;
+  $('fCounty').innerHTML += Object.keys(by).sort().map(k=>`<option>${esc(k)}</option>`).join('');
+  $('since').textContent = DATA.window_start;
+  $('gen').textContent = `Generated ${DATA.generated}. Public Surrogate estate indexes and county tax board records; NJ parcel layer for locations.`;
+}
+function view(which){
+  $('vMap').style.display = which==='map' ? '' : 'none';
+  $('vList').style.display = which==='list' ? 'block' : 'none';
+  $('tMap').setAttribute('aria-pressed', which==='map'); $('tList').setAttribute('aria-pressed', which==='list');
+  if (which==='map') setTimeout(()=>map.invalidateSize(), 50);
+  try { localStorage.setItem('njEstateView', which); } catch(e) {}
+}
+async function load(){
+  map = L.map('map', {zoomSnap:.5, preferCanvas:true, attributionControl:false}).setView([40.45,-74.45], 8.5);
+  const [d, g] = await Promise.all([fetch('data.json').then(r=>r.json()), fetch('munis.geojson').then(r=>r.json())]);
+  DATA = d;
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme!=='light' || document.documentElement.dataset.theme==='dark';
+  const munis = L.geoJSON(g, {style:{color: dark?'#4a3f37':'#c9c3ba', weight:1, fillColor: dark?'#1c1613':'#f4f2ee', fillOpacity:1}})
+    .bindTooltip(l => `${l.feature.properties.MUN_LABEL}, ${l.feature.properties.COUNTY.charAt(0)+l.feature.properties.COUNTY.slice(1).toLowerCase()}`, {sticky:true}).addTo(map);
+  map.fitBounds(munis.getBounds(), {padding:[10,10]});
+  layer = L.layerGroup().addTo(map);
+  stats(); render();
+  let v = 'map'; try { v = localStorage.getItem('njEstateView') || 'map'; } catch(e) {}
+  view(v);
+}
+['fCounty','fClass','fConf'].forEach(id => $(id).addEventListener('change', () => { shown = 60; render(); }));
+$('fQ').addEventListener('input', () => { shown = 60; render(); });
+$('more').addEventListener('click', () => { shown += 100; render(); });
+$('tMap').addEventListener('click', () => view('map'));
+$('tList').addEventListener('click', () => view('list'));
+$('side').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const m = markers[+it.dataset.i]; if (m){ map.setView(m.getLatLng(), Math.max(map.getZoom(), 14)); m.openPopup(); } });
+load().catch(e => { $('sub').textContent = 'Could not load data: ' + e.message; });
+}
+</script>
+</body>
+</html>
