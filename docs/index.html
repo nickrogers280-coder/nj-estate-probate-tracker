@@ -1,248 +1,651 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>New Jersey Estate &amp; Probate Tracker</title>
-<meta name="claude:search" content="A private map and list of recent New Jersey estate and probate filings, matched to the property each decedent owned by block and lot. Filter by county, property class and match confidence, click a pin for parcel details, or search the full case list. A probate lead map, like a foreclosure or pre-foreclosure tracker, for real estate brokers.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NJ Estate &amp; Probate Tracker</title>
+<meta name="claude:search" content="Map of recent New Jersey estate and probate filings, each matched to the decedent's property by block and lot. Filter by county, town, property type, case type, value and acreage, rank top deals, and open a parcel file with the estate docket, assessed value and owner of record. A probate lead map in the style of a fair-share housing site tracker.">
+<meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sofia+Sans+Condensed:wght@700;800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-<script src="auth-config.js"></script>
-<script src="auth.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#120d0b);--ink:light-dark(#111,#f4efe9);--mute:light-dark(#5d5d5d,#b4aaa2);--line:light-dark(#e4e1dc,#2d2622);--acc:#ff4a1c;--land:light-dark(#f4f2ee,#1c1613);--edge:light-dark(#cfcac2,#3a312b);--chip:light-dark(#f1eeea,#211a16)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Instrument Sans",system-ui,sans-serif;overflow-x:clip}
-h1,h2,.big{font-family:"Sofia Sans Condensed","Arial Narrow",sans-serif;font-weight:800;line-height:1.05;margin:0}
-.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
-pre,.scroll{overflow-x:auto}
-@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* Layout: full-height map console, same system as the JC Board Tracker and NJ Distress Map.
+   Sidebar (filters, sites, towns) left, satellite map fills the rest, the site file slides in over the map's right edge.
+   Dark by design so pins and tax-map-yellow lot lines read over imagery. */
+:root {
+  --ground: #121a23;
+  --panel: #18222d;
+  --panel-2: #1f2b38;
+  --line: #2b3a4a;
+  --ink: #e7edf3;
+  --ink-2: #a3b1bf;
+  --ink-3: #74859a;
+  --pin: #47c7ec;
+  --alert: #ff5c72;
+  --ok: #5fd39a;
+  --parcel: #ffe066;       /* tax-map yellow, for parcel outlines */
+  --font-head: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--ground); color: var(--ink); font-family: var(--font-body); font-size: 14px; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+a { color: var(--pin); }
+:focus-visible { outline: 2px solid var(--pin); outline-offset: 2px; }
+
+.app { height: 100%; display: grid; grid-template-rows: auto 1fr; }
+.topbar {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--panel); border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.brand h1 { margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 19px; letter-spacing: .01em; white-space: nowrap; }
+.brand .sub { font-size: 12px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stats { display: flex; gap: 18px; margin-left: auto; flex-wrap: wrap; }
+.stat { display: flex; flex-direction: column; }
+.stat b { font-family: var(--font-data); font-weight: 500; font-size: 16px; font-variant-numeric: tabular-nums; }
+.stat span { font-size: 11px; color: var(--ink-3); letter-spacing: .04em; }
+.layer-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.layer-toggle button { background: none; border: 0; padding: 6px 10px; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.layer-toggle button[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); }
+.panel-btn { display: none; }
+
+.body { position: relative; display: grid; grid-template-columns: 360px 1fr; min-height: 0; }
+.side { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.filters > * { min-width: 0; }
+.filters select { max-width: 100%; text-overflow: ellipsis; }
+.side { min-width: 0; overflow-x: hidden; }
+.search { width: 100%; box-sizing: border-box; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.search::placeholder { color: var(--ink-3); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: none; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--pin)); }
+.chip[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: color-mix(in srgb, var(--c, var(--pin)) 55%, var(--line)); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.row select, .row input { flex: 1 1 90px; min-width: 0; background: var(--ground); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; }
+.row input::placeholder { color: var(--ink-3); }
+.filter-note { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.filter-note button { background: none; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; font-size: 11px; color: var(--ink-2); cursor: pointer; }
+
+.tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tabs button { flex: 1; background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 0; font-family: var(--font-head); font-weight: 600; font-size: 13px; letter-spacing: .04em; color: var(--ink-3); cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--pin); }
+.tabs .count { font-family: var(--font-data); font-weight: 400; margin-left: 4px; color: var(--ink-3); }
+.list { flex: 1; overflow-y: auto; min-height: 0; }
+.item { display: grid; gap: 3px; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); padding: 11px 14px; cursor: pointer; }
+.item:hover, .item[aria-current="true"] { background: var(--panel-2); }
+.item .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.item .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.item .meta { font-size: 12px; color: var(--ink-2); }
+.list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; padding: 4px 9px; font: inherit; color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); font-weight: 600; }
+.list-tools select { width: auto; }
+.pool { display: flex; margin-bottom: 8px; }
+.pool .seg { flex: 1; } .pool .seg button { flex: 1; padding: 6px 8px; }
+.item .rank { font-family: var(--font-data); color: var(--ink-3); font-size: 12px; min-width: 2.6em; }
+.item .num { margin-left: auto; font-family: var(--font-data); font-size: 13px; white-space: nowrap; }
+.item .num small { color: var(--ink-3); font-size: 11px; margin-left: 3px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--c); flex: none; }
+.tag { display: inline-block; padding: 1px 6px; border-radius: 3px; font-family: var(--font-head); font-weight: 600; font-size: 11px; letter-spacing: .04em; background: color-mix(in srgb, var(--t, var(--pin)) 22%, transparent); color: var(--t, var(--pin)); white-space: nowrap; }
+.empty { padding: 28px 18px; color: var(--ink-3); font-size: 13px; line-height: 1.5; }
+.empty b { color: var(--ink-2); }
+.foot { padding: 10px 14px; border-top: 1px solid var(--line); font-size: 11px; color: var(--ink-3); line-height: 1.5; display: flex; gap: 10px; align-items: center; }
+.foot button { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; font-size: 11px; color: var(--ink-2); cursor: pointer; margin-left: auto; white-space: nowrap; }
+
+#map { min-height: 0; height: 100%; background: #0b1016; }
+.standalone #map { background-image: linear-gradient(#18222d 1px, transparent 1px), linear-gradient(90deg, #18222d 1px, transparent 1px); background-size: 48px 48px; }
+.leaflet-container { font-family: var(--font-body); }
+.leaflet-control-attribution { background: rgba(18,26,35,.75) !important; color: var(--ink-3) !important; font-size: 10px; }
+.leaflet-control-attribution a { color: var(--ink-2) !important; }
+.leaflet-bar a { background: var(--panel) !important; color: var(--ink) !important; border-color: var(--line) !important; }
+.leaflet-tooltip.site-tip { background: rgba(18,26,35,.94); border: 1px solid var(--line); color: var(--ink); font-size: 12px; box-shadow: none; }
+.leaflet-tooltip.site-tip::before { display: none; }
+.lot-label { background: rgba(18,26,35,.85); border: 1px solid var(--parcel); color: var(--parcel); font-family: var(--font-head); font-size: 11px; font-weight: 600; padding: 1px 5px; box-shadow: none; }
+.lot-label::before { display: none; }
+
+/* pins: one per site, sized by total units; overlay and inclusionary zones are diamonds */
+.pin { position: relative; display: block; width: 16px; height: 16px; }
+.pin i { position: absolute; inset: 0; border-radius: 50%; background: var(--c); border: 2px solid #0b1016; box-shadow: 0 0 0 1.5px var(--c), 0 2px 6px rgba(0,0,0,.6); }
+.pin.zone i { border-radius: 3px; transform: rotate(45deg) scale(.9); }
+.pin.big { width: 22px; height: 22px; } .pin.huge { width: 30px; height: 30px; }
+.pin b { position: absolute; inset: 0; display: grid; place-items: center; font: 600 10px var(--font-data); color: #0b1016; pointer-events: none; }
+.pin.huge b { font-size: 11px; }
+.pin.selected i { transform: scale(1.35); }
+.pin.zone.selected i { transform: rotate(45deg) scale(1.2); }
+.pin.prior i { background: #0b1016; border: 2.5px solid var(--c); box-shadow: 0 0 0 1px #0b1016, 0 2px 6px rgba(0,0,0,.6); }
+.pin.prior b { color: var(--c); }
+.group-h { padding: 12px 14px 6px; font-family: var(--font-head); font-weight: 600; font-size: 12px; letter-spacing: .06em; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.item.off .nm { color: var(--ink-2); }
+.now { padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border-left: 3px solid var(--c, #8794a3); font-size: 13px; line-height: 1.5; }
+.now b { display: block; font: 600 11px var(--font-head); letter-spacing: .06em; color: var(--ink-3); margin-bottom: 3px; }
+.warn { font-size: 12px; color: var(--ink-3); border-left: 3px solid #f0a63a; padding: 6px 10px; background: color-mix(in srgb, #f0a63a 8%, transparent); }
+
+.overlays { position: absolute; right: 12px; top: 12px; z-index: 790; background: rgba(18,26,35,.93); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px 9px; font-size: 12px; color: var(--ink-2); display: grid; gap: 5px; max-width: 250px; }
+.overlays h4 { margin: 0 0 1px; font-family: var(--font-head); font-weight: 600; font-size: 11px; letter-spacing: .06em; color: var(--ink-3); display: flex; justify-content: space-between; gap: 8px; }
+.overlays h4 button { background: none; border: 0; color: var(--ink-3); cursor: pointer; font-size: 11px; padding: 0; }
+.overlays label { display: flex; align-items: center; gap: 7px; cursor: pointer; line-height: 1.25; }
+.overlays input { accent-color: var(--c); margin: 0; }
+.overlays .sw { width: 11px; height: 11px; flex: none; border-radius: 3px; border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 30%, transparent); }
+.overlays .sw.dot { border-radius: 50%; background: var(--c); border-color: #fff; }
+.overlays small { color: var(--ink-3); font-size: 10.5px; }
+.overlays.min label, .overlays.min small { display: none; }
+.body:has(.detail:not([hidden])) .overlays { right: 414px; }
+.ctx-note { font-size: 11.5px; color: var(--ink-3); margin: 6px 0 0; }
+.legend { position: absolute; left: 372px; bottom: 22px; z-index: 800; background: rgba(18,26,35,.9); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 11.5px; color: var(--ink-2); display: grid; gap: 4px; }
+.legend div { display: flex; align-items: center; gap: 7px; }
+.legend i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.legend i.dia { border-radius: 2px; transform: rotate(45deg) scale(.85); }
+.legend i.ring { background: #0b1016; border: 2px solid var(--ink-2); width: 7px; height: 7px; }
+.legend i.lotline { width: 14px; height: 0; border-radius: 0; border-top: 2px dashed var(--parcel); background: none; }
+
+/* site file */
+.detail { position: absolute; top: 12px; right: max(12px, env(safe-area-inset-right, 0px)); bottom: 12px; width: 390px; max-width: calc(100% - 24px); z-index: 900;
+  display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.55); overflow: hidden; }
+.d-head { position: relative; padding: 14px 16px 12px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
+.d-head .x { position: absolute; top: 10px; right: 10px; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; font-size: 16px; line-height: 1; }
+.d-head h2 { margin: 0; padding-right: 36px; font-family: var(--font-head); font-weight: 700; font-size: 20px; line-height: 1.2; text-wrap: balance; }
+.d-head .where { font-size: 13px; color: var(--ink-2); }
+.d-head .tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.d-body { overflow-y: auto; padding: 14px 16px 18px; display: grid; gap: 16px; align-content: start; }
+.figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fig { background: var(--panel-2); border-radius: 8px; padding: 9px 10px; display: grid; gap: 2px; }
+.fig span { font-size: 10.5px; color: var(--ink-3); letter-spacing: .04em; }
+.fig b { font-family: var(--font-data); font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
+.sec h3 { margin: 0 0 6px; font-family: var(--font-head); font-weight: 600; font-size: 12px; letter-spacing: .06em; color: var(--ink-3); }
+.kv { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 5px 10px; font-size: 13px; margin: 0; }
+.kv dt { color: var(--ink-3); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+.mono { font-family: var(--font-data); font-size: 12.5px; }
+.lots { display: grid; gap: 6px; }
+.lots button { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 12.5px; cursor: pointer; }
+.lots button:hover, .lots button[aria-current="true"] { border-color: var(--parcel); }
+.lots button span:last-child { color: var(--ink-2); text-align: right; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; }
+.docs { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.docs li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; }
+.docs li a { color: var(--ink); overflow-wrap: anywhere; }
+.docs li small { grid-column: 2; color: var(--ink-3); font-size: 11.5px; }
+.env-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
+.env-list small { display: block; color: var(--ink-3); font-size: 11.5px; }
+.docs-more summary { cursor: pointer; font-size: 12.5px; color: var(--ink-2); margin: 4px 0 6px; }
+.links a, .copy { display: inline-flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); text-decoration: none; font-size: 12.5px; cursor: pointer; }
+.links a:hover, .copy:hover { border-color: var(--pin); }
+.copy { padding: 2px 7px; font-size: 11px; margin-left: 6px; vertical-align: 1px; }
+.desc { font-size: 13px; line-height: 1.55; margin: 0; color: var(--ink-2); }
+.banner { position: absolute; left: calc(360px + (100% - 360px) / 2); top: 12px; transform: translateX(-50%); z-index: 800; background: rgba(18,26,35,.92); border: 1px solid var(--line); color: var(--ink-2); padding: 6px 12px; border-radius: 6px; font-size: 12px; max-width: calc(100% - 24px); }
+
+@media (max-width: 760px) {
+  .brand .sub, .stats .stat:nth-child(n+3) { display: none; }
+  .stats { margin-left: 0; gap: 14px; }
+  .panel-btn { display: inline-flex; margin-left: auto; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); font-size: 12px; cursor: pointer; }
+  .body { grid-template-columns: 1fr; }
+  .side { position: absolute; inset: auto 0 0 0; height: 58%; z-index: 850; border-right: 0; border-top: 1px solid var(--line); border-radius: 12px 12px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.5); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  .side.collapsed { display: none; }
+  .detail { top: auto; left: 8px; right: 8px; bottom: 8px; width: auto; max-width: none; height: 72%; }
+  .legend { display: none; }
+  .overlays { top: 8px; right: 8px; max-width: 200px; }
+  .body:has(.detail:not([hidden])) .overlays { right: 8px; }
+  .banner { left: 50%; top: 8px; width: max-content; max-width: calc(100% - 90px); }
+}
 </style>
 </head>
 <body>
-
-<style>
-header{padding:28px 0 18px;border-bottom:1px solid var(--line)}
-header h1{font-size:clamp(32px,5vw,52px)}
-header p{margin:6px 0 0;color:var(--mute);max-width:70ch}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:20px}
-.stat .big{font-size:40px}.stat .big.acc{color:var(--acc)}
-.stat span{display:block;color:var(--mute);font-size:14px}
-</style>
-<header><div class="wrap">
-  <h1>Estates filed in the last 90 days, mapped to the property behind them</h1>
-  <p id="sub">Loading cases…</p>
-  <div class="stats" id="stats"></div>
-</div></header>
-
-<style>
-.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:14px 0}
-.ctrl label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
-select,input{font:inherit;font-size:16px;min-height:44px;padding:8px 10px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink)}
-select:focus-visible,input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
-.tabs{display:flex;gap:6px;margin-left:auto}
-.tabs button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
-.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-</style>
-<div class="wrap">
-  <div class="ctrl">
-    <label>County<select id="fCounty"><option value="">All counties</option></select></label>
-    <label>Property<select id="fClass">
-      <option value="">All property types</option><option value="2">Residential (2)</option><option value="1">Vacant land (1)</option>
-      <option value="3">Farm (3A/3B)</option><option value="4">Commercial / industrial / apartments (4A/4B/4C)</option><option value="15">Exempt (15)</option>
-    </select></label>
-    <label>Match<select id="fConf"><option value="">Any match</option><option value="likely">Likely only</option></select></label>
-    <label style="flex:1 1 200px">Search<input id="fQ" type="search" placeholder="Name, town, address, docket"></label>
-    <div class="tabs" role="group" aria-label="View">
-      <button id="tMap" aria-pressed="true">Map</button><button id="tList" aria-pressed="false">All cases</button>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><h1>NJ Estate &amp; Probate Tracker</h1><span class="sub">Recent Surrogate estate filings, matched to the decedent's property by block and lot</span></div>
+    <div class="stats" id="stats"></div>
+    <a href="status.html" style="font-size:12.5px;white-space:nowrap;margin-left:14px">Town status</a>
+    <div class="layer-toggle" role="group" aria-label="Map style" id="layer-toggle">
+      <button id="lyr-sat" aria-pressed="true">Satellite</button>
+      <button id="lyr-street" aria-pressed="false">Streets</button>
     </div>
+    <button class="panel-btn" id="panel-btn" aria-controls="side">List</button>
+  </header>
+  <div class="body">
+    <aside class="side" id="side">
+      <div class="filters">
+        <input class="search" id="q" type="search" placeholder="Search name, address, owner, block, docket, town" aria-label="Search">
+        <div class="chips" id="class-chips" aria-label="Property type"></div>
+        <div class="chips" id="case-chips" aria-label="Case type"></div>
+        <div class="chips" id="match-chips" aria-label="Match"></div>
+        <div class="row">
+          <select id="county" aria-label="County"><option value="">All counties</option></select>
+          <select id="town" aria-label="Town"><option value="">All towns</option></select>
+        </div>
+        <div class="row">
+          <input id="min-val" type="number" min="0" step="10000" placeholder="Min. assessed $" aria-label="Minimum assessed value">
+          <input id="min-acres" type="number" min="0" step="0.1" placeholder="Min. acres" aria-label="Minimum acres">
+          <input id="max-acres" type="number" min="0" step="0.1" placeholder="Max. acres" aria-label="Maximum acres">
+          <select id="days-f" aria-label="Filed within"><option value="">Any filing date</option><option value="30">Filed in the last 30 days</option><option value="60">Filed in the last 60 days</option><option value="90">Filed in the last 90 days</option></select>
+          <select id="conf-f" aria-label="Match confidence"><option value="">Any match confidence</option><option value="likely">Likely matches only</option></select>
+        </div>
+        <div class="filter-note" id="filter-note" hidden></div>
+      </div>
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-sites" aria-selected="true">Estates<span class="count" id="n-sites"></span></button>
+        <button role="tab" id="tab-top" aria-selected="false">Top deals<span class="count" id="n-top"></span></button>
+        <button role="tab" id="tab-towns" aria-selected="false">Towns<span class="count" id="n-towns"></span></button>
+      </div>
+      <div class="list" id="list" role="tabpanel"></div>
+      <div class="foot" id="foot"></div>
+    </aside>
+    <div id="map" aria-label="Map of estate properties"></div>
+    <div class="legend" id="legend"></div>
+    <section class="detail" id="detail" hidden aria-live="polite"></section>
   </div>
 </div>
-
-<style>
-.mapview{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-#map{height:min(72vh,760px);background:var(--bg)}
-.side{border-left:1px solid var(--line);height:min(72vh,760px);overflow:auto}
-.side h2{font-size:22px;padding:14px 16px 6px}
-.item{padding:12px 16px;border-top:1px solid var(--line);cursor:pointer}
-.item:hover,.item.on{background:var(--chip)}
-.item b{display:block}.item small{color:var(--mute);display:block}
-.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--chip);margin:4px 4px 0 0}
-.pill.acc{background:var(--acc);color:#fff}
-.legend{display:flex;flex-wrap:wrap;gap:14px;padding:10px 0;font-size:13px;color:var(--mute)}
-.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;vertical-align:-1px}
-.leaflet-container{font:inherit}
-.leaflet-popup-content{margin:12px 14px;font-size:14px;line-height:1.45}
-.leaflet-popup-content b{font-size:15px}
-.muni-label{background:none;border:0;box-shadow:none;color:var(--mute);font-size:11px}
-.leaflet-popup-content a{color:var(--acc);font-weight:600}
-@media(max-width:900px){.mapview{grid-template-columns:minmax(0,1fr)}.side{border-left:0;border-top:1px solid var(--line);height:auto;max-height:60vh}#map{height:60vh}}
-</style>
-<section id="vMap">
-  <div class="mapview">
-    <div id="map" role="region" aria-label="Map of matched parcels"></div>
-    <aside class="side"><h2 id="sideH">Matched parcels</h2><div id="side"></div></aside>
-  </div>
-  <div class="wrap legend" id="legend"></div>
-</section>
-
-<style>
-#vList{display:none;padding-bottom:30px}
-table{width:100%;border-collapse:collapse;font-size:15px}
-th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:13px;color:var(--mute);font-weight:600;position:sticky;top:0;background:var(--bg)}
-td small{color:var(--mute)}
-.more{margin:14px 0;font:inherit;min-height:44px;padding:8px 16px;border:1px solid var(--edge);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
-</style>
-<section id="vList"><div class="wrap">
-  <p id="listNote" style="color:var(--mute)"></p>
-  <table class="stack"><thead><tr><th>Decedent</th><th>County / town</th><th>Case</th><th>Dates</th><th>Property</th></tr></thead><tbody id="rows"></tbody></table>
-  <button class="more" id="more">Show more</button>
-</div></section>
-
-<style>
-footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--mute);font-size:14px}
-footer h2{font-size:24px;color:var(--ink);margin-bottom:8px}
-footer ul{padding-left:18px;margin:6px 0}
-</style>
-<footer><div class="wrap">
-  <h2>How to read this</h2>
-  <ul>
-    <li>Cases come from each county Surrogate's public estate index: filings or dates of death since <span id="since"></span>. Hudson is not yet included: its index blocked automated lookups and hides open estates. Monmouth's index only searches by exact name, so it can't list new filings.</li>
-    <li>Properties are matched by the decedent's name against county tax-board owner records. "Likely" means one property matched the name; "possible" means several did, or the decedent is a co-owner. Confirm ownership on the deed before any outreach.</li>
-    <li>Owner matching is live for Morris only so far. Middlesex, Camden and Burlington cases are listed but not yet mapped: their owner-search sites were throttling or down for maintenance during this pull.</li>
-    <li>Contact the executor or the estate's attorney, not the family, and only after the estate is filed.</li>
-  </ul>
-  <p id="gen"></p>
-</div></footer>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="auth-config.js"></script>
+<script src="auth.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
 <script>
-{
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money = v => v ? '$' + Number(v).toLocaleString('en-US') : '';
-const COL = {'1':'#ff4a1c','2':'#3a3a3a','3A':'#2f7d4a','3B':'#2f7d4a','4A':'#1f5fbf','4B':'#7a3fb8','4C':'#1f5fbf'};
-const colr = c => COL[c] || (String(c||'').startsWith('15') ? '#9a8f86' : '#3a3a3a');
-const clsGroup = c => { c = String(c||''); return c.startsWith('15') ? '15' : c.startsWith('3') ? '3' : c.startsWith('4') ? '4' : c; };
-let DATA = null, PINS = [], markers = [], shown = 60, map, layer, shapes;
+(() => {
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const n0 = (v) => (v == null || v === "" ? "—" : Number(v).toLocaleString("en-US"));
+  const money = (v) => (v ? "$" + Number(v).toLocaleString("en-US") : "—");
+  const short$ = (v) => (!v ? "—" : v >= 1e6 ? "$" + (v / 1e6).toFixed(v >= 1e7 ? 0 : 1) + "M" : "$" + Math.round(v / 1e3) + "K");
+  const CLASSES = [
+    { key: "Residential", test: (c) => c === "2", hex: "#47c7ec" },
+    { key: "Vacant land", test: (c) => c === "1", hex: "#9be564" },
+    { key: "Farm", test: (c) => /^3/.test(c), hex: "#5fd39a" },
+    { key: "Commercial", test: (c) => c === "4A", hex: "#ff9f1c" },
+    { key: "Industrial", test: (c) => c === "4B", hex: "#9b8cff" },
+    { key: "Apartments", test: (c) => c === "4C", hex: "#f0d24a" },
+    { key: "Exempt / other", test: () => true, hex: "#a3b1bf" },
+  ];
+  const classOf = (c) => CLASSES.find((k) => k.test(String(c || ""))) || CLASSES[CLASSES.length - 1];
+  const CASES = [
+    { key: "Probate", test: (t) => /probate/i.test(t) && !/affidavit/i.test(t), hex: "#47c7ec" },
+    { key: "Administration", test: (t) => /administ/i.test(t), hex: "#ff9f1c" },
+    { key: "Small estate affidavit", test: (t) => /affidavit|next of kin|surviving spouse/i.test(t), hex: "#9b8cff" },
+    { key: "Other / not listed", test: () => true, hex: "#a3b1bf" },
+  ];
+  const caseOf = (t) => CASES.find((k) => k.test(t || "")) || CASES[CASES.length - 1];
+  const TOWN_STATUS = { "Mapped": "#5fd39a", "Matching in progress": "#47c7ec", "Cases pulled, not matched": "#f0d24a", "Town not listed": "#9b8cff", "No estates found": "#74859a", "County not pulled": "#ff9f1c", "Index unavailable": "#ff7a6b" };
+  const SURR = { Morris: "https://www.morrissurrogate.com/Search-Probated-Estates", Middlesex: "https://www.middlesexcountynj.gov/government/departments/department-of-community-services/office-of-the-surrogate/search-records",
+                 Camden: "https://surrogate.simande.com/", Burlington: "https://www.burlingtoncountynj.gov/545/Records-Search", Hudson: "https://www.hudsonsurrogate.org/index-search/" };
+  const pd = (s) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(s || ""); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const daysSince = (s) => { const d = pd(s); return d ? Math.round((today - d) / 864e5) : null; };
+  const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const tidyTown = (t) => String(t || "").replace(/\(.*?\)/g, "").replace(/\b(township|twp\.?|borough|boro|city|town)\b/ig, "").replace(/\s+/g, " ").trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
-$('legend').innerHTML = [['#3a3a3a','Residential'],['#ff4a1c','Vacant land'],['#2f7d4a','Farm'],['#1f5fbf','Commercial / apartments'],['#7a3fb8','Industrial'],['#9a8f86','Exempt']]
-  .map(([c,t]) => `<span><i style="background:${c}"></i>${t}</span>`).join('');
+  let map, layers, lotLayer, outline = null, markers = new Map(), selected = null, tab = "sites", noteEl, noteT;
+  let ES = [], TOWNS = [], MUNIS = null, DATA = null;
+  const TOP = { by: "value" };
+  const state = { q: "", county: "", town: "", minVal: NaN, minAcres: NaN, maxAcres: NaN, days: "", conf: "",
+                  classes: new Set(CLASSES.map((c) => c.key)), cases: new Set(CASES.map((c) => c.key)), matchedOnly: true };
 
-function filters(){ return {co:$('fCounty').value, cl:$('fClass').value, cf:$('fConf').value, q:$('fQ').value.trim().toLowerCase()}; }
-function caseHit(c, f){
-  if (f.co && c.county !== f.co) return false;
-  if (f.q){ const hay = [c.name,c.town,c.docket,c.type,...c.parcels.map(p=>p.addr+' '+p.muni)].join(' ').toLowerCase(); if (!hay.includes(f.q)) return false; }
-  return true;
-}
-function pinHit(p, f){
-  if (f.cl && clsGroup(p.cls) !== f.cl) return false;
-  if (f.cf && p.conf !== f.cf) return false;
-  return true;
-}
-function popup(c, p){
-  return `<b>${esc(p.addr)}</b><br>${esc(p.muni)} · Block ${esc(p.block)} Lot ${esc(p.lot)}${p.qual?' '+esc(p.qual):''}<br>`+
-    `${esc(p.clsName||'')} ${p.cls?'('+esc(p.cls)+')':''}${p.acres?' · '+Number(p.acres).toFixed(2)+' ac':''}${p.built?' · built '+esc(p.built):''}<br>`+
-    `${p.value?'Assessed '+money(p.value)+'<br>':''}<hr style="border:0;border-top:1px solid #ddd">`+
-    `<b>Estate of ${esc(c.name)}</b><br>${esc(c.type)}<br>Docket ${esc(c.docket)}${c.issued?' · issued '+esc(c.issued):''}${c.dod?' · DOD '+esc(c.dod):''}<br>`+
-    `Owner of record: ${esc(p.owner)}<br><span class="pill ${p.conf==='likely'?'acc':''}">${esc(p.conf)} match</span>`+
-    (p.lat ? `<br><a href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}" target="_blank" rel="noopener">View this lot on Google Maps</a>` : '');
-}
-let SHAPES = {};
-const shapeKey = (c, p) => c.id + '|' + p.block + '|' + p.lot + '|' + (p.qual||'');
-function render(){
-  const f = filters();
-  const cs = DATA.cases.filter(c => caseHit(c, f));
-  // map
-  layer.clearLayers(); shapes.clearLayers(); markers = [];
-  const vis = [];
-  cs.forEach(c => c.parcels.forEach(p => { if (p.lat && pinHit(p, f)) vis.push([c,p]); }));
-  vis.forEach(([c,p], i) => {
-    const shp = SHAPES[shapeKey(c,p)];
-    if (shp) L.geoJSON(shp, {style:{color:colr(p.cls), weight:2.5, fillColor:colr(p.cls), fillOpacity:.35}})
-      .bindPopup(popup(c,p)).addTo(shapes);
-    const m = L.circleMarker([p.lat,p.lon], {radius: p.cls==='2'?6:9, color:'#fff', weight:1.5, fillColor:colr(p.cls), fillOpacity:.92})
-      .bindPopup(popup(c,p)).addTo(layer);
-    m.on('click', () => { document.querySelectorAll('.item.on').forEach(x=>x.classList.remove('on')); const el=document.getElementById('it'+i); if(el){el.classList.add('on'); el.scrollIntoView({block:'nearest'});} });
-    markers.push(m);
-  });
-  $('sideH').textContent = `${vis.length} matched ${vis.length===1?'parcel':'parcels'}`;
-  const res = p => p.cls === '2' ? 1 : 0;
-  const order = vis.map((v,i)=>[v,i]).sort((a,b) => (res(a[0][1]) - res(b[0][1])) || ((b[0][1].value||0) - (a[0][1].value||0)));
-  $('side').innerHTML = order.map(([[c,p],i]) =>
-    `<div class="item" id="it${i}" data-i="${i}"><b>${esc(p.addr)}</b><small>${esc(p.muni)} · Block ${esc(p.block)} Lot ${esc(p.lot)}</small>`+
-    `<small>Estate of ${esc(c.name)} · ${esc(c.issued||c.dod)}</small>`+
-    `<span class="pill" style="background:${colr(p.cls)};color:#fff">${esc(p.clsName||p.cls||'')}</span>${p.value?`<span class="pill">${money(p.value)}</span>`:''}<span class="pill ${p.conf==='likely'?'acc':''}">${esc(p.conf)}</span></div>`).join('')
-    || '<p style="padding:0 16px;color:var(--mute)">No matched parcels for these filters. Middlesex, Camden and Burlington cases are in “All cases” until their owner matching runs.</p>';
-  // list
-  const rows = cs.slice(0, shown);
-  $('rows').innerHTML = rows.map(c => {
-    const pr = c.parcels.length ? c.parcels.map(p => `${esc(p.addr)}, ${esc(p.muni)}<br><small>Block ${esc(p.block)} Lot ${esc(p.lot)} · ${esc(p.clsName||'')}${p.value?' · '+money(p.value):''} · ${esc(p.conf)}</small>`).join('<br>') : '<small>Not matched yet</small>';
-    return `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.county)}<br><small>${esc(c.town)}</small></td><td>${esc(c.type)}<br><small>${esc(c.docket)}</small></td>`+
-      `<td>${c.issued?'Issued '+esc(c.issued)+'<br>':''}${c.dod?'<small>DOD '+esc(c.dod)+'</small>':''}</td><td>${pr}</td></tr>`;
-  }).join('');
-  $('listNote').textContent = `${cs.length.toLocaleString()} cases match these filters.`;
-  $('more').style.display = cs.length > shown ? '' : 'none';
-}
-function stats(){
-  const cs = DATA.cases, m = cs.filter(c=>c.parcels.length);
-  const pins = cs.flatMap(c=>c.parcels).filter(p=>p.lat);
-  const nonres = pins.filter(p=>p.cls && p.cls!=='2').length;
-  const nCo = new Set(cs.map(c=>c.county)).size;
-  $('stats').innerHTML = [
-    [cs.length.toLocaleString(),`estate cases, ${nCo} counties`],
-    [m.length.toLocaleString(),'decedents matched to property'],
-    [pins.length.toLocaleString(),'parcels on the map'],
-    [nonres,'land, farm or commercial parcels', true]
-  ].map(([n,t,a]) => `<div class="stat"><div class="big ${a?'acc':''}">${n}</div><span>${t}</span></div>`).join('');
-  const by = {}; cs.forEach(c => by[c.county]=(by[c.county]||0)+1);
-  $('sub').textContent = Object.entries(by).map(([k,v])=>`${k} ${v}`).join(' · ') + `. Data pulled ${DATA.generated}.`;
-  $('fCounty').innerHTML += Object.keys(by).sort().map(k=>`<option>${esc(k)}</option>`).join('');
-  $('since').textContent = DATA.window_start;
-  $('gen').textContent = `Generated ${DATA.generated}. Public Surrogate estate indexes and county tax board records; NJ parcel layer for locations.`;
-}
-function view(which){
-  $('vMap').style.display = which==='map' ? '' : 'none';
-  $('vList').style.display = which==='list' ? 'block' : 'none';
-  $('tMap').setAttribute('aria-pressed', which==='map'); $('tList').setAttribute('aria-pressed', which==='list');
-  if (which==='map') setTimeout(()=>map.invalidateSize(), 50);
-  try { localStorage.setItem('njEstateView', which); } catch(e) {}
-}
-async function load(){
-  map = L.map('map', {zoomSnap:.5, maxZoom:20}).setView([40.45,-74.45], 8.5);
-  const street = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {maxNativeZoom:19, maxZoom:20, attribution:"Tiles © Esri"});
-  const sat = L.layerGroup([
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxNativeZoom:19, maxZoom:20, attribution:"Imagery © Esri, Maxar, Earthstar Geographics"}),
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxNativeZoom:19, maxZoom:20, opacity:.85})
-  ]);
-  street.addTo(map);
-  const [d, g, pg] = await Promise.all([
-    fetch('data/data.json', {cache:'no-cache'}).then(r=>r.json()),
-    fetch('data/munis.geojson').then(r=>r.json()),
-    fetch('data/parcels.geojson', {cache:'no-cache'}).then(r=>r.json())]);
-  DATA = d;
-  pg.features.forEach(f => { const q = f.properties; SHAPES[q.case + '|' + q.block + '|' + q.lot + '|' + (q.qual||'')] = f; });
-  const munis = L.geoJSON(g, {interactive:false, style:{color:'#ff4a1c', weight:1, opacity:.45, fill:false}}).addTo(map);
-  shapes = L.layerGroup().addTo(map);
-  layer = L.layerGroup().addTo(map);
-  L.control.layers({"Streets": street, "Satellite": sat}, {"Town lines": munis}, {collapsed:false}).addTo(map);
-  stats(); render();
-  if (markers.length) map.fitBounds(L.featureGroup(markers).getBounds(), {padding:[30,30]});
-  let v = 'map'; try { v = localStorage.getItem('njEstateView') || 'map'; } catch(e) {}
-  view(v);
-}
-['fCounty','fClass','fConf'].forEach(id => $(id).addEventListener('change', () => { shown = 60; render(); }));
-$('fQ').addEventListener('input', () => { shown = 60; render(); });
-$('more').addEventListener('click', () => { shown += 100; render(); });
-$('tMap').addEventListener('click', () => view('map'));
-$('tList').addEventListener('click', () => view('list'));
-$('side').addEventListener('click', e => { const it = e.target.closest('.item'); if (!it) return; const m = markers[+it.dataset.i]; if (m){ map.setView(m.getLatLng(), 18); m.openPopup(); } });
-load().catch(e => { $('sub').textContent = 'Could not load data: ' + e.message; });
-}
+  // ------------------------------------------------------------ data
+  function build(d, pg) {
+    const byCase = new Map();
+    pg.features.forEach((f) => { const k = f.properties.case; (byCase.get(k) || byCase.set(k, []).get(k)).push(f); });
+    ES = d.cases.map((c) => {
+      const lots = byCase.get(c.id) || [];
+      const ps = c.parcels;
+      const best = ps.slice().sort((a, b) => (b.value || 0) - (a.value || 0))[0];
+      const towns = new Set(ps.map((p) => tidyTown(p.muni)));
+      const ambiguous = towns.size > 1;   // a common name matched owners in several towns: probably different people
+      const near = ambiguous ? lots.filter((f) => best && f.properties.block === best.block && f.properties.lot === best.lot) : lots;
+      const b = near.length ? L.geoJSON({ type: "FeatureCollection", features: near }).getBounds() : L.latLngBounds([]);
+      const town = c.town ? tidyTown(c.town) : best ? tidyTown(best.muni) : "";
+      const landOf = (p) => { const f = lots.find((x) => x.properties.block === p.block && x.properties.lot === p.lot); return f ? f.properties.land || 0 : 0; };
+      ps.forEach((p) => (p.land = landOf(p)));
+      const use = ambiguous ? (best ? [best] : []) : ps;
+      return {
+        id: slug(c.county + "-" + c.docket + "-" + c.name), c, lots, parcels: ps, best, bounds: b, ambiguous, nTowns: towns.size,
+        center: best && best.lat ? L.latLng(best.lat, best.lon) : b.isValid() ? b.getCenter() : null,
+        town, cls: classOf(best && best.cls), kind: caseOf(c.type),
+        value: use.reduce((a, p) => a + (p.value || 0), 0), acres: use.reduce((a, p) => a + (p.acres || 0), 0),
+        conf: ambiguous ? "possible" : ps.some((p) => p.conf === "likely") ? "likely" : ps.length ? "possible" : "",
+        filed: c.issued || c.dod, age: daysSince(c.issued) ?? daysSince(c.dod),
+        hay: [c.name, c.docket, c.type, c.county, town, ...ps.map((p) => `${p.addr} ${p.owner} ${p.muni} block ${p.block} lot ${p.lot}`)].join(" ").toLowerCase(),
+      };
+    });
+  }
+  function visible(s) {
+    if (state.matchedOnly && !s.parcels.length) return false;
+    if (state.county && s.c.county !== state.county) return false;
+    if (state.town && s.town !== state.town) return false;
+    if (state.q && !s.hay.includes(state.q)) return false;
+    if (s.parcels.length && !state.classes.has(s.cls.key)) return false;
+    if (!state.cases.has(s.kind.key)) return false;
+    if (!isNaN(state.minVal) && !(s.value >= state.minVal)) return false;
+    if (!isNaN(state.minAcres) && !(s.acres >= state.minAcres)) return false;
+    if (!isNaN(state.maxAcres) && !(s.acres <= state.maxAcres)) return false;
+    if (state.days && !(s.age != null && s.age <= +state.days)) return false;
+    if (state.conf && s.conf !== state.conf) return false;
+    return true;
+  }
+
+  // ------------------------------------------------------------ map
+  function initMap() {
+    map = L.map("map", { zoomControl: true, maxZoom: 20 }).setView([40.25, -74.55], 8);
+    const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 19, maxZoom: 20, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" });
+    const roads = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 19, maxZoom: 20, opacity: 0.85 });
+    const labels = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 19, maxZoom: 20 });
+    const street = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxNativeZoom: 19, maxZoom: 20, attribution: "Tiles © Esri" });
+    layers = { satellite: L.layerGroup([sat, roads, labels]), streets: street };
+    layers.satellite.addTo(map);
+    const setLayer = (k) => {
+      Object.values(layers).forEach((l) => map.removeLayer(l));
+      layers[k].addTo(map);
+      $("#lyr-sat").setAttribute("aria-pressed", k === "satellite");
+      $("#lyr-street").setAttribute("aria-pressed", k === "streets");
+    };
+    $("#lyr-sat").onclick = () => setLayer("satellite");
+    $("#lyr-street").onclick = () => setLayer("streets");
+    // Every matched lot, drawn once zoomed in; the selected estate's lots get the tax-map-yellow outline.
+    lotLayer = L.geoJSON(null, {
+      style: (f) => { const c = classOf(f.properties.cls).hex; return { color: c, weight: 1.5, fillColor: c, fillOpacity: 0.25 }; },
+      onEachFeature: (f, l) => {
+        l.on("click", () => select(l._sid, false));
+        l.bindTooltip(`Estate of ${esc(f.properties.decedent)}<br>Block ${esc(f.properties.block)} · Lot ${esc(f.properties.lot)}`, { sticky: true, className: "site-tip" });
+      },
+    });
+    map.on("zoomend", syncLots);
+  }
+  function syncLots() {
+    const show = map.getZoom() >= 15;
+    if (show && !map.hasLayer(lotLayer)) lotLayer.addTo(map);
+    if (!show && map.hasLayer(lotLayer)) map.removeLayer(lotLayer);
+  }
+  function pinIcon(s) {
+    const big = s.cls.key !== "Residential";
+    const px = big ? 22 : 16;
+    const cls = ["pin", big ? "big" : "", s.conf === "possible" ? "prior" : "", selected === s.id ? "selected" : ""].join(" ");
+    return L.divIcon({ className: "", iconSize: [px, px], iconAnchor: [px / 2, px / 2], html: `<span class="${cls}" style="--c:${s.cls.hex}"><i></i></span>` });
+  }
+  function drawMarkers() {
+    markers.forEach((m) => m.remove());
+    markers.clear();
+    const vis = ES.filter(visible);
+    lotLayer.clearLayers();
+    for (const s of vis) {
+      if (!s.center) continue;
+      const m = L.marker(s.center, { icon: pinIcon(s), keyboard: true, title: "Estate of " + s.c.name, riseOnHover: true }).addTo(map);
+      m.on("click", () => select(s.id, false));
+      m.bindTooltip(`<b>Estate of ${esc(s.c.name)}</b><br>${esc(s.best ? s.best.addr : "")}${s.town ? ", " + esc(s.town) : ""} · ${esc(s.cls.key)}${s.value ? " · " + short$(s.value) : ""}`, { direction: "top", offset: [0, -10], className: "site-tip" });
+      m._s = s;
+      markers.set(s.id, m);
+      s.lots.forEach((f) => { lotLayer.addData(f); const ls = lotLayer.getLayers(); ls[ls.length - 1]._sid = s.id; });
+    }
+    syncLots();
+  }
+
+  // ------------------------------------------------------------ sidebar
+  function renderStats() {
+    const vis = ES.filter(visible);
+    const on = vis.filter((s) => s.center);
+    const nonres = on.filter((s) => s.cls.key !== "Residential").length;
+    const val = on.reduce((a, s) => a + s.value, 0);
+    const townsMapped = TOWNS.filter((t) => t.stage === "Mapped").length;
+    const realTowns = TOWNS.filter((t) => t.stage !== "Town not listed").length;
+    $("#stats").innerHTML = [
+      [n0(vis.length), "estates"], [n0(on.length), "on map"], [n0(nonres), "land / commercial"], [short$(val), "assessed"],
+      [realTowns ? `${townsMapped}/${realTowns}` : "—", "towns mapped"],
+    ].map(([b, s]) => `<div class="stat"><b>${b}</b><span>${s}</span></div>`).join("");
+  }
+  function fillSelect(sel, values, keep) {
+    const cur = keep ? sel.value : "";
+    sel.length = 1;
+    values.forEach((v) => sel.add(new Option(v, v)));
+    if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  }
+  function chipRow(el, list, set) {
+    el.innerHTML = list.map((m) => `<button class="chip" type="button" aria-pressed="true" data-k="${esc(m.key)}" style="--c:${m.hex}"><i></i>${esc(m.key)}</button>`).join("");
+    el.querySelectorAll(".chip").forEach((b) => (b.onclick = () => {
+      const k = b.dataset.k, on = set.has(k);
+      on ? set.delete(k) : set.add(k);
+      b.setAttribute("aria-pressed", String(!on));
+      refresh();
+    }));
+  }
+  function renderFilters() {
+    chipRow($("#class-chips"), CLASSES, state.classes);
+    chipRow($("#case-chips"), CASES, state.cases);
+    $("#match-chips").innerHTML = `<button class="chip" type="button" id="matched-only" aria-pressed="true" style="--c:#5fd39a" title="Show only estates tied to a property. Turn off to list every estate case, including ones not matched yet."><i></i>Matched to property only</button>`;
+    $("#matched-only").onclick = (e) => { state.matchedOnly = !state.matchedOnly; e.currentTarget.setAttribute("aria-pressed", String(state.matchedOnly)); refresh(); };
+    fillSelect($("#county"), [...new Set(ES.map((s) => s.c.county))].sort());
+    refreshTowns();
+  }
+  function refreshTowns() {
+    fillSelect($("#town"), [...new Set(ES.filter((s) => s.town && (!state.county || s.c.county === state.county)).map((s) => s.town))].sort(), true);
+  }
+  function renderLegend() {
+    $("#legend").innerHTML = CLASSES.map((m) => `<div><i style="--c:${m.hex}"></i>${esc(m.key)}</div>`).join("")
+      + `<div><i class="ring"></i>Possible match (hollow)</div><div><i class="lotline"></i>Selected lots</div>`;
+  }
+  function renderFoot() {
+    $("#foot").innerHTML = `<span>Estates: county Surrogate indexes. Owners: county tax boards. Lots: NJOGIS Parcels &amp; MOD-IV.</span><button id="csv" type="button">Download CSV</button>`;
+    $("#csv").onclick = exportCSV;
+  }
+  function renderNote() {
+    const label = state.town ? state.town : state.county ? state.county + " County" : "";
+    const n = $("#filter-note");
+    if (!label) { n.hidden = true; return; }
+    n.hidden = false;
+    n.innerHTML = `Showing ${esc(label)} <button type="button" id="clear-place">Show all towns</button>`;
+    $("#clear-place").onclick = () => { $("#county").value = ""; $("#town").value = ""; state.county = state.town = ""; refreshTowns(); refresh(true); };
+  }
+  const TOP_BY = { value: ["Assessed", (s) => s.value, (s) => short$(s.value)], acres: ["Acres", (s) => s.acres, (s) => (s.acres ? s.acres.toFixed(2) + " ac" : "—")], newest: ["Newest", (s) => -(s.age ?? 9999), (s) => (s.age != null ? s.age + "d ago" : "—")] };
+  function itemHTML(s, rank) {
+    const p = s.best;
+    const num = rank ? TOP_BY[TOP.by][2](s) : s.value ? short$(s.value) : s.age != null ? s.age + "d" : "";
+    return `<button class="item" type="button" data-id="${esc(s.id)}" aria-current="${selected === s.id}">
+      <span class="top">${rank ? `<span class="rank">#${rank}</span>` : ""}<span class="nm">Estate of ${esc(s.c.name)}</span><span class="num">${esc(num)}</span></span>
+      <span class="meta">${p ? esc(p.addr) + " · " : ""}${s.town ? esc(s.town) + ", " : ""}${esc(s.c.county)}${s.acres ? " · " + s.acres.toFixed(2) + " ac" : ""}${s.filed ? " · filed " + esc(s.filed) : ""}${!s.center ? " · not on map yet" : ""}</span>
+      <span class="meta">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span> ` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(s.c.type.split(";")[0])}</span>${s.conf ? ` <span class="tag" style="--t:${s.conf === "likely" ? "#5fd39a" : "#a3b1bf"}">${s.conf} match</span>` : ""}${s.ambiguous ? ` <span class="tag" style="--t:#ff7a6b">Common name: ${s.nTowns} towns</span>` : s.parcels.length > 1 ? ` <span class="tag" style="--t:#e7edf3">${s.parcels.length} parcels</span>` : ""}</span>
+    </button>`;
+  }
+  function renderList() {
+    const vis = ES.filter(visible);
+    const towns = TOWNS.filter((t) => (!state.county || t.county === state.county));
+    $("#n-sites").textContent = vis.length;
+    $("#n-towns").textContent = towns.length;
+    ["sites", "top", "towns"].forEach((k) => $("#tab-" + k).setAttribute("aria-selected", tab === k));
+    const ranked = vis.filter((s) => s.parcels.length && !s.ambiguous).sort((a, b) => TOP_BY[TOP.by][1](b) - TOP_BY[TOP.by][1](a));
+    $("#n-top").textContent = ranked.length;
+    const box = $("#list");
+    if (tab === "top") {
+      const seg = (k) => `<button type="button" data-by="${k}" aria-pressed="${TOP.by === k}">${TOP_BY[k][0]}</button>`;
+      const shown = ranked.slice(0, 500);
+      box.innerHTML = `<div class="list-tools">Rank by <span class="seg">${seg("value")}${seg("acres")}${seg("newest")}</span><span>Matched estates · common-name matches left out · current filters apply</span></div>` +
+        (shown.length ? shown.map((s, i) => itemHTML(s, i + 1)).join("") : `<div class="empty">No matched estates with these filters.</div>`);
+      box.querySelectorAll("[data-by]").forEach((b) => (b.onclick = () => { TOP.by = b.dataset.by; renderList(); }));
+      box.querySelectorAll(".item").forEach((b) => (b.onclick = () => select(b.dataset.id, true)));
+      return;
+    }
+    if (tab === "towns") {
+      if (!towns.length) { box.innerHTML = `<div class="empty">No towns loaded yet.</div>`; return; }
+      box.innerHTML = towns.slice().sort((a, b) => b.mapped - a.mapped || b.cases - a.cases || a.municipality.localeCompare(b.municipality)).map((t) => {
+        const col = TOWN_STATUS[t.stage] || "#74859a";
+        return `<button class="item" type="button" data-town="${esc(t.municipality)}" data-county="${esc(t.county)}">
+          <span class="top"><span class="dot" style="--c:${col}"></span><span class="nm">${esc(t.municipality)}</span><span class="num">${t.mapped || "—"}<small>on map</small></span></span>
+          <span class="meta">${esc(t.county)} · ${esc(t.stage)} · ${n0(t.cases)} estates${t.matched ? ` · ${n0(t.matched)} matched` : ""}${t.latest ? ` · latest ${esc(t.latest)}` : ""}</span>
+        </button>`;
+      }).join("");
+      box.querySelectorAll(".item").forEach((b) => (b.onclick = () => {
+        if (/town not listed/i.test(b.dataset.town)) { state.county = b.dataset.county; state.town = ""; }
+        else { state.county = b.dataset.county; state.town = tidyTown(b.dataset.town); }
+        $("#county").value = state.county; refreshTowns(); $("#town").value = state.town; tab = "sites"; refresh(true);
+      }));
+      return;
+    }
+    const shown = vis.slice().sort((a, b) => (!!b.center - !!a.center) || ((a.age ?? 9999) - (b.age ?? 9999))).slice(0, 800);
+    box.innerHTML = shown.length ? shown.map((s) => itemHTML(s)).join("") + (vis.length > 800 ? `<div class="group-h">Showing 800 of ${vis.length}; filter to see the rest</div>` : "")
+      : `<div class="empty">No estates match these filters.${state.matchedOnly ? " Turn off “Matched to property only” to list unmatched estate cases." : ""}</div>`;
+    box.querySelectorAll(".item").forEach((b) => (b.onclick = () => select(b.dataset.id, true)));
+  }
+
+  // ------------------------------------------------------------ detail
+  function renderDetail(s) {
+    const c = s.c, p = s.best;
+    const ll = s.center ? `${s.center.lat.toFixed(6)},${s.center.lng.toFixed(6)}` : "";
+    const land = s.parcels.reduce((a, x) => a + (x.land || 0), 0);
+    const lotRows = s.parcels.map((x) => `<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}${x.qual ? " " + esc(x.qual) : ""}</dt><dd>${esc(x.addr)}, ${esc(x.muni)}<br>${esc(x.clsName || "")}${x.cls ? " (" + esc(x.cls) + ")" : ""}${x.value ? " · assessed " + money(x.value) : ""}${x.acres ? " · " + (+x.acres).toFixed(2) + " ac" : ""}${x.built ? " · built " + esc(x.built) : ""}<br>Owner of record: ${esc(x.owner)}<br><span style="color:var(--ink-3)">${esc(x.conf)} match: ${esc(x.basis || "")}</span></dd>`).join("");
+    $("#detail").innerHTML = `
+      <div class="d-head">
+        <button class="x" id="d-close" type="button" aria-label="Close">×</button>
+        <h2>Estate of ${esc(c.name)}</h2>
+        <div class="where">${s.town ? esc(s.town) + ", " : ""}${esc(c.county)} County${p ? " · " + esc(p.addr) : ""}</div>
+        <div class="tags">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span>` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(c.type)}</span>${s.conf ? `<span class="tag" style="--t:${s.conf === "likely" ? "#5fd39a" : "#a3b1bf"}">${s.conf} match</span>` : `<span class="tag" style="--t:#ff9f1c">Not matched to a property yet</span>`}${s.ambiguous ? `<span class="tag" style="--t:#ff7a6b">Common name: owners in ${s.nTowns} towns</span>` : ""}</div>
+      </div>
+      <div class="d-body">
+        <div class="figs">
+          <div class="fig"><span>Assessed</span><b>${s.value ? short$(s.value) : "—"}</b></div>
+          <div class="fig"><span>Land value</span><b>${land ? short$(land) : "—"}</b></div>
+          <div class="fig"><span>Acres</span><b>${s.acres ? s.acres.toFixed(2) : "—"}</b></div>
+          <div class="fig"><span>Parcels</span><b>${s.parcels.length || "—"}</b></div>
+          <div class="fig"><span>Year built</span><b>${p && p.built ? esc(p.built) : "—"}</b></div>
+          <div class="fig"><span>Days since filing</span><b>${s.age != null ? s.age : "—"}</b></div>
+        </div>
+        ${p && p.bldg ? `<div class="now" style="--c:${s.cls.hex}"><b>On the lot</b>${esc(p.bldg)}</div>` : ""}
+        ${s.ambiguous ? `<p class="warn">This name matches property owners in ${s.nTowns} towns, so most of these are likely different people. The map pin and figures use the highest-value match only; check the deed before relying on any of them.</p>` : ""}
+        ${!s.center ? `<p class="warn">Not on the map yet: ${s.parcels.length ? "the matched parcel isn't on the state parcel map" : "no property matched to this decedent's name yet"}.</p>` : ""}
+        <div class="sec"><h3>Estate filing</h3><dl class="kv">
+          <dt>Decedent</dt><dd>${esc(c.name)}</dd>
+          <dt>Case type</dt><dd>${esc(c.type)}</dd>
+          <dt>Docket</dt><dd>${esc(c.docket)}</dd>
+          ${c.issued ? `<dt>Issued / filed</dt><dd>${esc(c.issued)}</dd>` : ""}
+          ${c.dod ? `<dt>Date of death</dt><dd>${esc(c.dod)}</dd>` : ""}
+          <dt>Source</dt><dd>${esc(c.county)} County Surrogate estate index</dd>
+        </dl></div>
+        ${s.parcels.length ? `<div class="sec"><h3>Property matched by owner name</h3><dl class="kv">${lotRows}</dl></div>` : ""}
+        <div class="sec"><h3>Before you reach out</h3><p class="desc" style="margin:0">Matches are by the decedent's name on tax records. Confirm ownership on the deed, then contact the executor or the estate's attorney, not the family.</p></div>
+        <div class="links">
+          ${ll ? `<a href="https://www.google.com/maps/search/?api=1&query=${ll}" target="_blank" rel="noopener">Google Maps</a>
+          <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}" target="_blank" rel="noopener">Street View</a>` : ""}
+          ${SURR[c.county] ? `<a href="${SURR[c.county]}" target="_blank" rel="noopener">Surrogate index</a>` : ""}
+        </div>
+      </div>`;
+    $("#d-close").onclick = closeDetail;
+  }
+  function note(msg) {
+    if (!noteEl) { noteEl = document.createElement("div"); noteEl.className = "banner"; noteEl.setAttribute("role", "status"); $(".body").appendChild(noteEl); }
+    clearTimeout(noteT); noteEl.textContent = msg; noteEl.hidden = !msg;
+    if (msg) noteT = setTimeout(() => (noteEl.hidden = true), 6000);
+  }
+  function drawOutline(s) {
+    if (outline) outline.remove();
+    outline = L.geoJSON({ type: "FeatureCollection", features: s.lots }, {
+      interactive: false,
+      style: () => ({ color: "#ffe066", weight: 2.5, fillColor: "#ffe066", fillOpacity: 0.14, dashArray: "6 4" }),
+      onEachFeature: (f, layer) => layer.bindTooltip(`${f.properties.block} · ${f.properties.lot}`, { permanent: true, direction: "center", className: "lot-label" }),
+    }).addTo(map);
+  }
+  const AREA = new Map();
+  function areaBounds(s) {
+    const k = s.c.county + "|" + (s.town || "");
+    if (AREA.has(k)) return AREA.get(k);
+    const key = (t) => String(t || "").toUpperCase().replace(/\b(TOWNSHIP|TWP|BOROUGH|BORO|CITY|TOWN)\b/g, "").replace(/[^A-Z]/g, "");
+    const want = key(s.town);
+    const fs = MUNIS.features.filter((f) => f.properties.COUNTY.toUpperCase() === s.c.county.toUpperCase() && (!want || key(f.properties.MUN_LABEL) === want));
+    const b = fs.length ? L.geoJSON({ type: "FeatureCollection", features: fs }).getBounds() : null;
+    AREA.set(k, b); return b;
+  }
+  function select(id, fly) {
+    const s = ES.find((x) => x.id === id);
+    if (!s) return;
+    const prev = selected;
+    selected = id;
+    [prev, id].forEach((sid) => { const m = markers.get(sid); if (m) m.setIcon(pinIcon(m._s)); });
+    renderDetail(s);
+    $("#detail").hidden = false;
+    $("#detail").querySelector(".d-body").scrollTop = 0;
+    const mobile = window.matchMedia("(max-width: 760px)").matches;
+    if (mobile) $("#side").classList.add("collapsed");
+    renderList();
+    if (s.lots.length) drawOutline(s); else if (outline) { outline.remove(); outline = null; }
+    const where = s.bounds.isValid() ? s.bounds : s.center ? L.latLngBounds([s.center, s.center]) : areaBounds(s);
+    note(s.center ? "" : where ? `Estate of ${s.c.name} isn't matched to a property yet, so the map shows ${s.town || s.c.county + " County"}.` : `Estate of ${s.c.name} isn't on the map yet.`);
+    if (where) {
+      const exact = !!s.center;
+      const opts = mobile ? { paddingTopLeft: [30, 30], paddingBottomRight: [30, map.getSize().y * 0.7], maxZoom: exact ? 18 : 13 }
+                          : { paddingTopLeft: [40, 40], paddingBottomRight: [430, 40], maxZoom: exact ? 18 : 13 };
+      fly ? map.flyToBounds(where, { ...opts, duration: 1.1 }) : map.fitBounds(where, opts);
+    }
+    try { history.replaceState(null, "", "#" + id); } catch {}
+  }
+  function closeDetail() {
+    const prev = selected;
+    selected = null;
+    $("#detail").hidden = true;
+    if (outline) { outline.remove(); outline = null; }
+    const m = markers.get(prev); if (m) m.setIcon(pinIcon(m._s));
+    renderList();
+    try { history.replaceState(null, "", location.pathname + location.search); } catch {}
+  }
+
+  // ------------------------------------------------------------ actions
+  function refresh(zoomTo) {
+    renderNote(); drawMarkers(); renderStats(); renderList();
+    if (zoomTo) {
+      const vis = ES.filter(visible).filter((s) => s.center);
+      if (vis.length) map.fitBounds(L.latLngBounds(vis.map((s) => s.center)).pad(0.2), { maxZoom: 17 });
+      else if (state.town || state.county) { const b = areaBounds({ c: { county: state.county || "" }, town: state.town }); if (b) map.fitBounds(b, { maxZoom: 14 }); }
+    }
+  }
+  function exportCSV() {
+    const cols = ["county", "town", "decedent", "case_type", "docket", "issued", "date_of_death", "days_since_filing", "address", "municipality", "block", "lot", "qual", "class", "class_name", "assessed", "acres", "year_built", "owner_of_record", "match", "match_basis", "lat", "lon"];
+    const rows = [];
+    ES.filter(visible).forEach((s) => {
+      const base = { county: s.c.county, town: s.town, decedent: s.c.name, case_type: s.c.type, docket: s.c.docket, issued: s.c.issued, date_of_death: s.c.dod, days_since_filing: s.age ?? "" };
+      if (!s.parcels.length) rows.push(base);
+      s.parcels.forEach((p) => rows.push({ ...base, address: p.addr, municipality: p.muni, block: p.block, lot: p.lot, qual: p.qual, class: p.cls, class_name: p.clsName, assessed: p.value, acres: p.acres, year_built: p.built, owner_of_record: p.owner, match: p.conf, match_basis: p.basis, lat: p.lat, lon: p.lon }));
+    });
+    const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+    const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
+    a.download = `nj-estates-${new Date().toLocaleDateString("en-CA")}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function wire() {
+    $("#q").addEventListener("input", (e) => { state.q = e.target.value.trim().toLowerCase(); refresh(); });
+    $("#county").addEventListener("change", (e) => { state.county = e.target.value; state.town = ""; $("#town").value = ""; refreshTowns(); refresh(true); });
+    $("#town").addEventListener("change", (e) => { state.town = e.target.value; refresh(true); });
+    $("#min-val").addEventListener("input", (e) => { state.minVal = parseFloat(e.target.value); refresh(); });
+    $("#min-acres").addEventListener("input", (e) => { state.minAcres = parseFloat(e.target.value); refresh(); });
+    $("#max-acres").addEventListener("input", (e) => { state.maxAcres = parseFloat(e.target.value); refresh(); });
+    $("#days-f").addEventListener("change", (e) => { state.days = e.target.value; refresh(); });
+    $("#conf-f").addEventListener("change", (e) => { state.conf = e.target.value; refresh(); });
+    $("#tab-sites").onclick = () => { tab = "sites"; renderList(); };
+    $("#tab-top").onclick = () => { tab = "top"; renderList(); };
+    $("#tab-towns").onclick = () => { tab = "towns"; renderList(); };
+    $("#panel-btn").onclick = () => $("#side").classList.toggle("collapsed");
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && selected) closeDetail(); });
+  }
+  const getJSON = (u) => fetch(u, { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  async function start() {
+    const [d, pg, mu, ts] = await Promise.all([getJSON("data/data.json"), getJSON("data/parcels.geojson"), getJSON("data/munis.geojson"), getJSON("data/town_status.json")]);
+    DATA = d; MUNIS = mu || { features: [] }; TOWNS = (ts && ts.towns) || [];
+    initMap();
+    build(d, pg || { features: [] });
+    wire();
+    renderFilters(); renderLegend(); renderFoot();
+    refresh();
+    const all = ES.filter((s) => s.center);
+    if (all.length) map.fitBounds(L.latLngBounds(all.map((s) => s.center)).pad(0.3), { maxZoom: 16 });
+    if (window.matchMedia("(max-width: 760px)").matches) $("#side").classList.add("collapsed");
+    const h = decodeURIComponent(location.hash.slice(1));
+    if (h.startsWith("town=")) {
+      const t = tidyTown(h.slice(5)), hit = ES.find((s) => s.town === t);
+      if (hit) { state.county = hit.c.county; state.town = t; $("#county").value = state.county; refreshTowns(); $("#town").value = t; refresh(true); }
+    } else if (h && ES.some((s) => s.id === h)) select(h, false);
+  }
+  start();
+})();
 </script>
 </body>
 </html>
