@@ -35,7 +35,7 @@
   document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
   const gate = document.createElement("div");
   gate.id = "gate";
-  gate.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="gate-h"><h1 id="gate-h">NJ Round 4 Sites</h1><p id="gate-sub"></p><form id="gate-f" novalidate></form><div class="msg" id="gate-msg" role="status"></div><div class="alt" id="gate-alt"></div></div>`;
+  gate.innerHTML = `<div class="card" role="dialog" aria-modal="true" aria-labelledby="gate-h"><h1 id="gate-h">NJ Estate &amp; Probate Tracker</h1><p id="gate-sub"></p><form id="gate-f" novalidate></form><div class="msg" id="gate-msg" role="status"></div><div class="alt" id="gate-alt"></div></div>`;
   const mount = () => document.body.appendChild(gate);
   document.body ? mount() : document.addEventListener("DOMContentLoaded", mount);
 
@@ -54,10 +54,10 @@
     mode = m; msg("");
     const f = $("gate-f"), alt = $("gate-alt");
     if (m === "signup") {
-      $("gate-sub").textContent = "Create a free account to open the map.";
+      $("gate-sub").textContent = "Create a free account to open the map. One login also opens the NJ Round 4 map.";
       f.innerHTML = field("g-name", "Name", "text", "name") + field("g-co", "Company (optional)", "text", "organization").replace(" required", "") +
         field("g-email", "Email", "email", "email") + field("g-pw", "Password (8+ characters)", "password", "new-password") +
-        `<label class="chk"><input id="g-alerts" type="checkbox"> Email me when towns are updated (new court filings, zoning ordinances and sites)</label>` +
+        `<label class="chk"><input id="g-alerts" type="checkbox"> Email me Round 4 town updates (new court filings, zoning ordinances and sites)</label>` +
         `<button class="go" type="submit">Create account</button>`;
       alt.innerHTML = `<span>Have an account?</span><a data-v="signin">Sign in</a>`;
     } else if (m === "signin") {
