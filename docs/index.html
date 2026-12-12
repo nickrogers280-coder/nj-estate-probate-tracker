@@ -170,6 +170,7 @@ a { color: var(--pin); }
 .lots button { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font-size: 12.5px; cursor: pointer; }
 .lots button:hover, .lots button[aria-current="true"] { border-color: var(--parcel); }
 .lots button span:last-child { color: var(--ink-2); text-align: right; }
+.kv dd a { color: var(--pin); text-decoration: none; } .kv dd a:hover { text-decoration: underline; }
 .links { display: flex; flex-wrap: wrap; gap: 8px; }
 .docs { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 6px; font-size: 12.5px; }
 .docs li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; align-items: baseline; }
@@ -274,6 +275,32 @@ a { color: var(--pin); }
   const TOWN_STATUS = { "Mapped": "#5fd39a", "Matching in progress": "#47c7ec", "Cases pulled, not matched": "#f0d24a", "Town not listed": "#9b8cff", "No estates found": "#74859a", "County not pulled": "#ff9f1c", "Index unavailable": "#ff7a6b" };
   const SURR = { Morris: "https://www.morrissurrogate.com/Search-Probated-Estates", Middlesex: "https://www.middlesexcountynj.gov/government/departments/department-of-community-services/office-of-the-surrogate/search-records",
                  Camden: "https://surrogate.simande.com/", Burlington: "https://www.burlingtoncountynj.gov/545/Records-Search", Hudson: "https://www.hudsonsurrogate.org/index-search/" };
+  const TAXB = { Morris: ["Morris County Tax Board owner search", "https://mcweb1.co.morris.nj.us/MCTaxBoard/SearchTaxRecords.aspx"],
+                 Middlesex: ["Middlesex County Tax Board records", "https://taxrecords-nj.com/pub/cgi/prc6.cgi?district=1201&ms_user=ctb12"],
+                 Hudson: ["Hudson County Tax Board records", "https://taxrecords-nj.com/pub/cgi/prc6.cgi?district=0901&ms_user=ctb09"],
+                 Burlington: ["Burlington County Tax Board records", "https://taxrecords-nj.com/pub/cgi/prc6.cgi?district=0300&ms_user=ctb03"],
+                 Camden: ["Camden County Clerk deed search (look up by name)", "https://camden.newvisionsystems.com/clerksearch/"] };
+  const PARCELS = "https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/Parcels_Composite_NJ_WM/FeatureServer/0";
+  function surrLink(c) {
+    if (c.county === "Camden") return "https://surrogate.simande.com/?docket_number=" + encodeURIComponent(c.docket) + "&commit=Search";
+    return SURR[c.county] || "";
+  }
+  function parcelLink(x) {
+    if (x.lat == null || x.lon == null) return "";
+    const q = new URLSearchParams({ geometry: `${x.lon},${x.lat}`, geometryType: "esriGeometryPoint", inSR: "4326", spatialRel: "esriSpatialRelIntersects",
+      outFields: "MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,PROP_LOC,NET_VALUE,LAND_VAL,CALC_ACRE,YR_CONSTR,DEED_DATE,SALE_PRICE", returnGeometry: "false", f: "html" });
+    return `${PARCELS}/query?${q}`;
+  }
+  function sourcesHtml(c, parcels) {
+    const a = (href, label) => href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : esc(label);
+    const rows = [];
+    const sl = surrLink(c);
+    rows.push(`<dt>Estate filing</dt><dd>${a(sl, c.county + " County Surrogate estate index")}<br><span style="color:var(--ink-3)">${c.county === "Camden" ? "Opens this docket's search result." : "Search docket " + esc(c.docket) + " or the decedent's name."}</span></dd>`);
+    const tb = TAXB[c.county];
+    if (tb) rows.push(`<dt>${parcels.length ? "Owner match" : "Owner lookup"}</dt><dd>${a(tb[1], tb[0])}<br><span style="color:var(--ink-3)">Search owner "${esc(c.name)}"${parcels.length ? " to see the record used for this match" : ""}.</span></dd>`);
+    parcels.forEach((x) => { const pl = parcelLink(x); if (pl) rows.push(`<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}</dt><dd>${a(pl, "NJ statewide parcel record (NJOGIS / MOD-IV)")}<br><span style="color:var(--ink-3)">Class, assessed value, acreage and lot shape.</span></dd>`); });
+    return `<div class="sec"><h3>Sources</h3><dl class="kv">${rows.join("")}</dl></div>`;
+  }
   const pd = (s) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(s || ""); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; };
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const daysSince = (s) => { const d = pd(s); return d ? Math.round((today - d) / 864e5) : null; };
@@ -375,7 +402,7 @@ a { color: var(--pin); }
       if (!s.center) continue;
       const m = L.marker(s.center, { icon: pinIcon(s), keyboard: true, title: "Estate of " + s.c.name, riseOnHover: true }).addTo(map);
       m.on("click", () => select(s.id, false));
-      m.bindTooltip(`<b>Estate of ${esc(s.c.name)}</b><br>${esc(s.best ? s.best.addr : "")}${s.town ? ", " + esc(s.town) : ""} · ${esc(s.cls.key)}${s.value ? " · " + short$(s.value) : ""}`, { direction: "top", offset: [0, -10], className: "site-tip" });
+      m.bindTooltip(`<b>Estate of ${esc(s.c.name)}</b><br>${esc(s.best ? s.best.addr : "")}${s.town ? ", " + esc(s.town) : ""} · ${esc(s.cls.key)}${s.value ? " · " + short$(s.value) : ""}<br><span style=\"opacity:.7\">Click for details and source links</span>`, { direction: "top", offset: [0, -10], className: "site-tip" });
       m._s = s;
       markers.set(s.id, m);
       s.lots.forEach((f) => { lotLayer.addData(f); const ls = lotLayer.getLayers(); ls[ls.length - 1]._sid = s.id; });
@@ -519,14 +546,15 @@ a { color: var(--pin); }
           <dt>Docket</dt><dd>${esc(c.docket)}</dd>
           ${c.issued ? `<dt>Issued / filed</dt><dd>${esc(c.issued)}</dd>` : ""}
           ${c.dod ? `<dt>Date of death</dt><dd>${esc(c.dod)}</dd>` : ""}
-          <dt>Source</dt><dd>${esc(c.county)} County Surrogate estate index</dd>
+          <dt>Source</dt><dd>${surrLink(c) ? `<a href="${esc(surrLink(c))}" target="_blank" rel="noopener">${esc(c.county)} County Surrogate estate index ↗</a>` : esc(c.county) + " County Surrogate estate index"}</dd>
         </dl></div>
         ${s.parcels.length ? `<div class="sec"><h3>Property matched by owner name</h3><dl class="kv">${lotRows}</dl></div>` : ""}
+        ${sourcesHtml(c, s.parcels)}
         <div class="sec"><h3>Before you reach out</h3><p class="desc" style="margin:0">Matches are by the decedent's name on tax records. Confirm ownership on the deed, then contact the executor or the estate's attorney, not the family.</p></div>
         <div class="links">
           ${ll ? `<a href="https://www.google.com/maps/search/?api=1&query=${ll}" target="_blank" rel="noopener">Google Maps</a>
           <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}" target="_blank" rel="noopener">Street View</a>` : ""}
-          ${SURR[c.county] ? `<a href="${SURR[c.county]}" target="_blank" rel="noopener">Surrogate index</a>` : ""}
+          ${surrLink(c) ? `<a href="${esc(surrLink(c))}" target="_blank" rel="noopener">Surrogate index</a>` : ""}
         </div>
       </div>`;
     $("#d-close").onclick = closeDetail;
