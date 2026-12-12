@@ -62,10 +62,10 @@ for r in csv.DictReader(open("data/burlington_raw.csv")):
                       docket=r["docket"], issued="", dod=dod.strftime("%m/%d/%Y"), town=r["city"].title()))
 if os.path.exists("data/hudson_raw.csv"):
     for r in csv.DictReader(open("data/hudson_raw.csv")):
-        if SKIP.search(r["case_type"]):
+        if SKIP.search(r["type"]) or not recent(r.get("issued"), r.get("dod")):
             continue
-        cases.append(dict(county="Hudson", name=title(f"{r['last_name']} {r['first_name']}"),
-                          type=r["case_type"].title(), docket=r["docket"], issued=r["issued"],
+        cases.append(dict(county="Hudson", name=title(f"{r['last']} {r['first']}"),
+                          type=r["type"], docket=r["docket"], issued=r["issued"],
                           dod=r["dod"], town=r["town"].title()))
 
 # de-duplicate (same person, same county) keeping the first/most relevant case type
@@ -173,6 +173,11 @@ def _variants(x):
 
 
 MXM = json.load(open("data/middlesex_matched.json")) if os.path.exists("data/middlesex_matched.json") else []
+for r in MXM:
+    r.setdefault("county", "Middlesex")
+EXTRA = json.load(open("data/owner_matched_extra.json")) if os.path.exists("data/owner_matched_extra.json") else []
+MXM += EXTRA  # Burlington + Hudson owner-name matches (county tax boards, looked up in the browser)
+by_docket = {(c["county"], c["docket"]): c for c in cases}
 def mx_geo(r):
     for b in _variants(r["block"]):
         for l in _variants(r["lot"]):
@@ -185,10 +190,12 @@ def mx_geo(r):
     return r, None
 with ThreadPoolExecutor(6) as ex:
     for r, a in ex.map(mx_geo, MXM):
-        c = idx.get(("Middlesex", r["decedent"]))
+        cty = r.get("county", "Middlesex")
+        c = by_docket.get((cty, r.get("docket"))) or idx.get((cty, r.get("decedent")))
         if not c:
             continue
-        town_code = addrmatch.district("Middlesex", r["case_town"])
+        r.setdefault("case_town", c.get("town") or "")
+        town_code = r.get("searched") if r.get("searched") and not r["searched"].endswith("00") else addrmatch.district(cty, r["case_town"])
         p = dict(muni=((a or {}).get("MUN_NAME") or "").title() or r["case_town"], block=r["block"], lot=r["lot"], qual=r.get("qual", ""),
                  addr=(a or {}).get("PROP_LOC") or "", owner=r["owner"],
                  conf="likely" if town_code == r["district"] else "possible",
