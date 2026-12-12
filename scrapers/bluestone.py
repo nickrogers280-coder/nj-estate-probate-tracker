@@ -40,10 +40,13 @@ def _rows(soup):
     out = []
     for tr in soup.select("tr[id*=DXDataRow]"):
         cells = [td.get_text(" ", strip=True) for td in tr.find_all("td", recursive=False)]
+        a = tr.find("a", href=re.compile(r"case_detail", re.I))
         if heads and len(heads) == len(cells):
-            out.append({h or f"c{i}": v for i, (h, v) in enumerate(zip(heads, cells))})
+            row = {h or f"c{i}": v for i, (h, v) in enumerate(zip(heads, cells))}
         else:
-            out.append({f"c{i}": v for i, v in enumerate(cells)})
+            row = {f"c{i}": v for i, v in enumerate(cells)}
+        row["detail"] = a["href"] if a else ""
+        out.append(row)
     return out
 
 

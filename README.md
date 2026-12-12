@@ -40,3 +40,24 @@ python build_data.py            # -> site/data.json (git-ignored)
 ```
 
 `site/index.html` + `site/munis.geojson` + `site/data.json` make up the map page.
+
+## Deal signals (added Dec 2026)
+
+Refresh order after pulling cases:
+
+```
+python3 scrapers/sheriff.py           # sheriff sale listings, all six counties
+python3 fetch_details.py              # Surrogate case pages (Morris, Middlesex): address, executor, attorney
+python3 build_data.py                 # cases + address matches + owner matches + market value
+python3 enrich.py                     # Morris 2026 deeds (sold check), zoning/sq ft; sheriff matches
+python3 build_parcels.py              # lot polygons + adjoining estate lots
+python3 build_status.py
+cp site/data.json site/parcels.geojson docs/data/
+```
+
+- **Executor / attorney / decedent's address**: Morris and Middlesex Surrogate case pages.
+- **Home lot**: the decedent's listed address matched to the NJ parcel layer. Addresses shared by several estates, tax-exempt or apartment lots are treated as care facilities and dropped unless the owner name confirms.
+- **Sold check**: Morris County Tax Board SR1A (2026 deeds), exact block/lot/qualifier.
+- **Est. market value**: assessed value ÷ the town's ratio in the NJ 2026 Table of Equalized Valuations (`data/eq_ratios_2026.json`).
+- **Sheriff sales**: salesweb.civilview.com, matched by address or defendant name.
+- **Alerts**: saved in the viewer's browser; flags new estates on each visit.

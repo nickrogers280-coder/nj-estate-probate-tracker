@@ -6,10 +6,10 @@ import json, re, datetime as dt
 from collections import defaultdict
 
 COUNTY = {
-    "Morris":     dict(stage="done",     cases="Surrogate index, filings issued in the window", owners="Morris County Tax Board owner search", note="Index lists no town; towns come from the matched property."),
-    "Middlesex":  dict(stage="matching", cases="Surrogate index, by date of death", owners="taxrecords-nj.com (Middlesex board)", note="Owner matching is running slowly (one lookup every 8 s) because the site throttles fast lookups."),
-    "Burlington": dict(stage="queued",   cases="Surrogate index, by date of death", owners="taxrecords-nj.com (Burlington board)", note="Queued after Middlesex on the same owner-search site."),
-    "Camden":     dict(stage="blocked",  cases="Surrogate index, dockets 2026-2xxx", owners="Camden assessment hub (reCAPTCHA)", note="Owner search is behind reCAPTCHA, and the index has no town. Needs the county clerk deed index."),
+    "Morris":     dict(stage="done",     cases="Surrogate index + case pages (address, executor)", owners="Decedent's address on the filing + Morris County Tax Board owner search", note="Sold check (2026 deeds), zoning and tax bill mailing address from the county tax board."),
+    "Middlesex":  dict(stage="done",     cases="Surrogate index + case pages (address, executor, attorney)", owners="Decedent's address on the filing + taxrecords-nj.com (Middlesex board) owner search", note="Sold check not yet available for Middlesex."),
+    "Burlington": dict(stage="queued",   cases="Surrogate index, by date of death", owners="taxrecords-nj.com (Burlington board)", note="Next: owner matching on the county tax board site."),
+    "Camden":     dict(stage="blocked",  cases="Surrogate index, dockets 2026-2xxx", owners="Town tax portals (Edmunds), once the decedent's town is known", note="County owner search and deed index are behind reCAPTCHA, and the index has no town. Next: find each town from obituaries, then search that town's tax portal."),
     "Hudson":     dict(stage="notpulled", cases="Surrogate index (bot check; open estates hidden)", owners="taxrecords-nj.com (Hudson board)", note="Index blocked automated lookups."),
     "Monmouth":   dict(stage="unavailable", cases="Surrogate index needs an exact first and last name", owners="Monmouth tax board", note="New filings can't be listed."),
 }

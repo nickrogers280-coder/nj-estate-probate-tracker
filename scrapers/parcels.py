@@ -6,7 +6,7 @@ import requests
 
 URL = ("https://services2.arcgis.com/XVOqAjTOJ5P6ngMu/arcgis/rest/services/"
        "Parcels_Composite_NJ_WM/FeatureServer/0/query")
-FIELDS = "MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,PROP_LOC,NET_VALUE,LAND_VAL,IMPRVT_VAL,CALC_ACRE,BLDG_DESC,LAND_DESC,YR_CONSTR,SALE_PRICE,DEED_DATE"
+FIELDS = "PCL_MUN,LAST_YR_TX,MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,PROP_LOC,NET_VALUE,LAND_VAL,IMPRVT_VAL,CALC_ACRE,BLDG_DESC,LAND_DESC,YR_CONSTR,SALE_PRICE,DEED_DATE"
 S = requests.Session()
 
 CLASS_NAMES = {"1": "Vacant land", "2": "Residential", "3A": "Farm (regular)", "3B": "Farm (qualified)",

@@ -198,6 +198,16 @@ a { color: var(--pin); }
   .body:has(.detail:not([hidden])) .overlays { right: 8px; }
   .banner { left: 50%; top: 8px; width: max-content; max-width: calc(100% - 90px); }
 }
+.alert-dlg { position: absolute; inset: 0; z-index: 1200; display: grid; place-items: center; background: rgba(8,12,17,.6); }
+.alert-dlg[hidden] { display: none; }
+.alert-dlg .card { width: min(440px, 92%); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.alert-dlg h2 { margin: 0 0 4px; font-size: 18px; }
+.alert-dlg label { display: block; font-size: 12px; color: var(--ink-2, #a3b1bf); margin: 10px 0 4px; }
+.alert-dlg input[type=text], .alert-dlg input[type=number] { width: 100%; box-sizing: border-box; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--ink); }
+.alert-dlg .checks { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 13px; }
+.alert-dlg .btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.alert-dlg .btns button { padding: 8px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); cursor: pointer; }
+.alert-dlg .btns .go { background: var(--pin); color: #04121c; border-color: var(--pin); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -206,6 +216,7 @@ a { color: var(--pin); }
     <div class="brand"><h1>NJ Estate &amp; Probate Tracker</h1><span class="sub">Recent Surrogate estate filings, matched to the decedent's property by block and lot</span></div>
     <div class="stats" id="stats"></div>
     <a href="status.html" style="font-size:12.5px;white-space:nowrap;margin-left:14px">Town status</a>
+    <button class="panel-btn" id="alert-btn" type="button" style="display:inline-flex;margin-left:10px" aria-haspopup="dialog">Alerts</button>
     <div class="layer-toggle" role="group" aria-label="Map style" id="layer-toggle">
       <button id="lyr-sat" aria-pressed="true">Satellite</button>
       <button id="lyr-street" aria-pressed="false">Streets</button>
@@ -219,6 +230,7 @@ a { color: var(--pin); }
         <div class="chips" id="class-chips" aria-label="Property type"></div>
         <div class="chips" id="case-chips" aria-label="Case type"></div>
         <div class="chips" id="match-chips" aria-label="Match"></div>
+        <div class="chips" id="sig-chips" aria-label="Deal signals"></div>
         <div class="row">
           <select id="county" aria-label="County"><option value="">All counties</option></select>
           <select id="town" aria-label="Town"><option value="">All towns</option></select>
@@ -228,7 +240,7 @@ a { color: var(--pin); }
           <input id="min-acres" type="number" min="0" step="0.1" placeholder="Min. acres" aria-label="Minimum acres">
           <input id="max-acres" type="number" min="0" step="0.1" placeholder="Max. acres" aria-label="Maximum acres">
           <select id="days-f" aria-label="Filed within"><option value="">Any filing date</option><option value="30">Filed in the last 30 days</option><option value="60">Filed in the last 60 days</option><option value="90">Filed in the last 90 days</option></select>
-          <select id="conf-f" aria-label="Match confidence"><option value="">Any match confidence</option><option value="likely">Likely matches only</option></select>
+          <select id="conf-f" aria-label="Match confidence"><option value="">Any match confidence</option><option value="likely">Likely or better</option><option value="home">Decedent's home address only</option></select>
         </div>
         <div class="filter-note" id="filter-note" hidden></div>
       </div>
@@ -243,6 +255,14 @@ a { color: var(--pin); }
     <div id="map" aria-label="Map of estate properties"></div>
     <div class="legend" id="legend"></div>
     <section class="detail" id="detail" hidden aria-live="polite"></section>
+    <div class="alert-dlg" id="alert-dlg" role="dialog" aria-modal="true" aria-labelledby="alert-h" hidden>
+      <div class="card">
+        <h2 id="alert-h">Your alert</h2>
+        <p class="desc">Save what you're looking for. Matching estates get the “My alert” filter, and new ones are flagged each time you visit. Saved in this browser.</p>
+        <div id="alert-form"></div>
+        <div class="btns"><button type="button" id="alert-clear">Clear</button><button type="button" id="alert-save" class="go">Save alert</button></div>
+      </div>
+    </div>
   </div>
 </div>
 <script src="auth-config.js"></script>
@@ -291,14 +311,18 @@ a { color: var(--pin); }
       outFields: "MUN_NAME,PCLBLOCK,PCLLOT,PCLQCODE,PROP_CLASS,PROP_LOC,NET_VALUE,LAND_VAL,CALC_ACRE,YR_CONSTR,DEED_DATE,SALE_PRICE", returnGeometry: "false", f: "html" });
     return `${PARCELS}/query?${q}`;
   }
-  function sourcesHtml(c, parcels) {
+  function sourcesHtml(c, parcels, st) {
     const a = (href, label) => href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : esc(label);
     const rows = [];
-    const sl = surrLink(c);
-    rows.push(`<dt>Estate filing</dt><dd>${a(sl, c.county + " County Surrogate estate index")}<br><span style="color:var(--ink-3)">${c.county === "Camden" ? "Opens this docket's search result." : "Search docket " + esc(c.docket) + " or the decedent's name."}</span></dd>`);
+    const sl = c.detail_url || surrLink(c);
+    rows.push(`<dt>Estate filing</dt><dd>${a(sl, c.county + " County Surrogate " + (c.detail_url ? "case page" : "estate index"))}<br><span style="color:var(--ink-3)">${c.detail_url ? "Decedent's address, executor and attorney come from this page." : c.county === "Camden" ? "Opens this docket's search result." : "Search docket " + esc(c.docket) + " or the decedent's name."}</span></dd>`);
     const tb = TAXB[c.county];
     if (tb) rows.push(`<dt>${parcels.length ? "Owner match" : "Owner lookup"}</dt><dd>${a(tb[1], tb[0])}<br><span style="color:var(--ink-3)">Search owner "${esc(c.name)}"${parcels.length ? " to see the record used for this match" : ""}.</span></dd>`);
-    parcels.forEach((x) => { const pl = parcelLink(x); if (pl) rows.push(`<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}</dt><dd>${a(pl, "NJ statewide parcel record (NJOGIS / MOD-IV)")}<br><span style="color:var(--ink-3)">Class, assessed value, acreage and lot shape.</span></dd>`); });
+    parcels.forEach((x) => { const pl = parcelLink(x); if (pl) rows.push(`<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}</dt><dd>${a(pl, "NJ statewide parcel record (NJOGIS / MOD-IV)")}<br><span style="color:var(--ink-3)">Class, assessed value, taxes, acreage and lot shape.</span></dd>`); });
+    if (parcels.some((x) => x.sr1a_checked)) rows.push(`<dt>Sold check</dt><dd>${a("https://mcweb1.co.morris.nj.us/MCTaxBoard/SearchSR1A.aspx", "Morris County Tax Board SR1A (deed) records")}<br><span style="color:var(--ink-3)">Search 2026, district, block and lot.</span></dd>`);
+    if (parcels.some((x) => x.zoning)) rows.push(`<dt>Zoning, sq ft</dt><dd>${a(TAXB.Morris[1], "Morris County Tax Board record")}</dd>`);
+    if (parcels.some((x) => x.mkt)) rows.push(`<dt>Market value</dt><dd>${a("https://www.nj.gov/treasury/taxation/pdf/lptval/2026/2026TEV.pdf", "NJ 2026 Table of Equalized Valuations")}<br><span style="color:var(--ink-3)">Town's average ratio of assessed to true value.</span></dd>`);
+    if (st && st.sheriff.length) rows.push(`<dt>Sheriff sales</dt><dd>${a(st.sheriff[0].url, c.county + " County Sheriff sale listings (CivilView)")}</dd>`);
     return `<div class="sec"><h3>Sources</h3><dl class="kv">${rows.join("")}</dl></div>`;
   }
   const pd = (s) => { const m = /^(\d\d)\/(\d\d)\/(\d{4})$/.exec(s || ""); return m ? new Date(+m[3], +m[1] - 1, +m[2]) : null; };
@@ -309,9 +333,14 @@ a { color: var(--pin); }
 
   let map, layers, lotLayer, outline = null, markers = new Map(), selected = null, tab = "sites", noteEl, noteT;
   let ES = [], TOWNS = [], MUNIS = null, DATA = null;
-  const TOP = { by: "value" };
+  const TOP = { by: "mkt" };
   const state = { q: "", county: "", town: "", minVal: NaN, minAcres: NaN, maxAcres: NaN, days: "", conf: "",
-                  classes: new Set(CLASSES.map((c) => c.key)), cases: new Set(CASES.map((c) => c.key)), matchedOnly: true };
+                  classes: new Set(CLASSES.map((c) => c.key)), cases: new Set(CASES.map((c) => c.key)), matchedOnly: true,
+                  sig: new Set(["hideSold"]) };
+  const LS = { get: (k, d) => { try { const v = localStorage.getItem("estate." + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+               set: (k, v) => { try { localStorage.setItem("estate." + k, JSON.stringify(v)); } catch (e) {} } };
+  const LAST_VISIT = LS.get("lastVisit", null);
+  let ALERT = LS.get("alert", { counties: [], towns: "", minVal: "", minMkt: "", minAcres: "", classes: [] });
 
   // ------------------------------------------------------------ data
   function build(d, pg) {
@@ -320,9 +349,10 @@ a { color: var(--pin); }
     ES = d.cases.map((c) => {
       const lots = byCase.get(c.id) || [];
       const ps = c.parcels;
-      const best = ps.slice().sort((a, b) => (b.value || 0) - (a.value || 0))[0];
+      const best = ps.find((p) => p.home) || ps.slice().sort((a, b) => (b.value || 0) - (a.value || 0))[0];
       const towns = new Set(ps.map((p) => tidyTown(p.muni)));
-      const ambiguous = towns.size > 1;   // a common name matched owners in several towns: probably different people
+      const hasHome = ps.some((p) => p.home);
+      const ambiguous = !hasHome && towns.size > 1;   // a common name matched owners in several towns: probably different people
       const near = ambiguous ? lots.filter((f) => best && f.properties.block === best.block && f.properties.lot === best.lot) : lots;
       const b = near.length ? L.geoJSON({ type: "FeatureCollection", features: near }).getBounds() : L.latLngBounds([]);
       const town = c.town ? tidyTown(c.town) : best ? tidyTown(best.muni) : "";
@@ -334,9 +364,13 @@ a { color: var(--pin); }
         center: best && best.lat ? L.latLng(best.lat, best.lon) : b.isValid() ? b.getCenter() : null,
         town, cls: classOf(best && best.cls), kind: caseOf(c.type),
         value: use.reduce((a, p) => a + (p.value || 0), 0), acres: use.reduce((a, p) => a + (p.acres || 0), 0),
-        conf: ambiguous ? "possible" : ps.some((p) => p.conf === "likely") ? "likely" : ps.length ? "possible" : "",
+        conf: ambiguous ? "possible" : ps.some((p) => p.conf === "confirmed") ? "confirmed" : ps.some((p) => p.conf === "home") ? "home" : ps.some((p) => p.conf === "likely") ? "likely" : ps.length ? "possible" : "",
+        mkt: use.reduce((a, p) => a + (p.mkt || 0), 0), tax: use.reduce((a, p) => a + (p.tax || 0), 0),
+        sold: use.some((p) => (p.sr1a || []).some((x) => x.after)), transfer: use.some((p) => (p.sr1a || []).length),
+        sheriff: c.sheriff || [], adjSame: use.some((p) => (p.adj || []).some((a) => a.same)), adjOther: use.some((p) => (p.adj || []).some((a) => !a.same)),
+        isNew: !!(LAST_VISIT && c.first_seen && c.first_seen > LAST_VISIT),
         filed: c.issued || c.dod, age: daysSince(c.issued) ?? daysSince(c.dod),
-        hay: [c.name, c.docket, c.type, c.county, town, ...ps.map((p) => `${p.addr} ${p.owner} ${p.muni} block ${p.block} lot ${p.lot}`)].join(" ").toLowerCase(),
+        hay: [c.name, c.docket, c.type, c.county, town, ...(c.fiduciaries || []).map((f) => f.name), c.attorney || "", ...ps.map((p) => `${p.addr} ${p.owner} ${p.muni} block ${p.block} lot ${p.lot}`)].join(" ").toLowerCase(),
       };
     });
   }
@@ -351,8 +385,27 @@ a { color: var(--pin); }
     if (!isNaN(state.minAcres) && !(s.acres >= state.minAcres)) return false;
     if (!isNaN(state.maxAcres) && !(s.acres <= state.maxAcres)) return false;
     if (state.days && !(s.age != null && s.age <= +state.days)) return false;
-    if (state.conf && s.conf !== state.conf) return false;
+    if (state.conf === "likely" && !["likely", "confirmed", "home"].includes(s.conf)) return false;
+    if (state.conf === "home" && !["confirmed", "home"].includes(s.conf)) return false;
+    if (state.sig.has("hideSold") && s.sold) return false;
+    if (state.sig.has("sheriff") && !s.sheriff.length) return false;
+    if (state.sig.has("adj") && !(s.adjSame || s.adjOther)) return false;
+    if (state.sig.has("contact") && !(s.c.fiduciaries || []).length) return false;
+    if (state.sig.has("new") && !s.isNew) return false;
+    if (state.sig.has("alert") && !alertHit(s)) return false;
     return true;
+  }
+  function hasAlertSet() { return !!(ALERT.counties.length || ALERT.towns || ALERT.minMkt || ALERT.minAcres || ALERT.classes.length); }
+  function alertHit(s) {
+    const A = ALERT;
+    if (A.counties.length && !A.counties.includes(s.c.county)) return false;
+    const towns = (A.towns || "").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+    if (towns.length && !towns.some((t) => s.town.toLowerCase().includes(t))) return false;
+    if (A.minVal && !(s.value >= +A.minVal)) return false;
+    if (A.minMkt && !(s.mkt >= +A.minMkt)) return false;
+    if (A.minAcres && !(s.acres >= +A.minAcres)) return false;
+    if (A.classes.length && !A.classes.includes(s.cls.key)) return false;
+    return !!s.parcels.length;
   }
 
   // ------------------------------------------------------------ map
@@ -443,6 +496,18 @@ a { color: var(--pin); }
     chipRow($("#case-chips"), CASES, state.cases);
     $("#match-chips").innerHTML = `<button class="chip" type="button" id="matched-only" aria-pressed="true" style="--c:#5fd39a" title="Show only estates tied to a property. Turn off to list every estate case, including ones not matched yet."><i></i>Matched to property only</button>`;
     $("#matched-only").onclick = (e) => { state.matchedOnly = !state.matchedOnly; e.currentTarget.setAttribute("aria-pressed", String(state.matchedOnly)); refresh(); };
+    const nNew = ES.filter((s) => s.isNew && s.parcels.length).length, nAl = ES.filter(alertHit).length;
+    const SIG = [["hideSold", "Hide sold", "#ff7a6b", "Hide estates whose lot shows a deed recorded after the date of death"],
+                 ["sheriff", "Sheriff sale", "#ff4d4d", "Only estates matched to a scheduled sheriff foreclosure sale"],
+                 ["adj", "Adjoining estate lots", "#f0d24a", "Only estates with lots that touch another estate-owned lot"],
+                 ["contact", "Executor listed", "#47c7ec", "Only estates where the filing names the executor or administrator"],
+                 ["new", `New since last visit${LAST_VISIT ? " (" + nNew + ")" : ""}`, "#9be564", LAST_VISIT ? "Estates added since " + LAST_VISIT : "Marks new estates from your next visit on"],
+                 ["alert", `My alert${hasAlertSet() ? " (" + nAl + ")" : ""}`, "#9b8cff", "Estates that match your saved alert. Set it with the Alerts button."]];
+    $("#sig-chips").innerHTML = SIG.map(([k, l, c, t]) => `<button class="chip" type="button" data-sig="${k}" aria-pressed="${state.sig.has(k)}" style="--c:${c}" title="${esc(t)}"><i></i>${esc(l)}</button>`).join("");
+    $("#sig-chips").querySelectorAll(".chip").forEach((b) => (b.onclick = () => {
+      const k = b.dataset.sig; state.sig.has(k) ? state.sig.delete(k) : state.sig.add(k);
+      b.setAttribute("aria-pressed", String(state.sig.has(k))); refresh();
+    }));
     fillSelect($("#county"), [...new Set(ES.map((s) => s.c.county))].sort());
     refreshTowns();
   }
@@ -465,15 +530,21 @@ a { color: var(--pin); }
     n.innerHTML = `Showing ${esc(label)} <button type="button" id="clear-place">Show all towns</button>`;
     $("#clear-place").onclick = () => { $("#county").value = ""; $("#town").value = ""; state.county = state.town = ""; refreshTowns(); refresh(true); };
   }
-  const TOP_BY = { value: ["Assessed", (s) => s.value, (s) => short$(s.value)], acres: ["Acres", (s) => s.acres, (s) => (s.acres ? s.acres.toFixed(2) + " ac" : "—")], newest: ["Newest", (s) => -(s.age ?? 9999), (s) => (s.age != null ? s.age + "d ago" : "—")] };
+  const TOP_BY = { mkt: ["Est. market", (s) => s.mkt || s.value, (s) => short$(s.mkt || s.value)], value: ["Assessed", (s) => s.value, (s) => short$(s.value)], acres: ["Acres", (s) => s.acres, (s) => (s.acres ? s.acres.toFixed(2) + " ac" : "—")], newest: ["Newest", (s) => -(s.age ?? 9999), (s) => (s.age != null ? s.age + "d ago" : "—")] };
   function itemHTML(s, rank) {
     const p = s.best;
     const num = rank ? TOP_BY[TOP.by][2](s) : s.value ? short$(s.value) : s.age != null ? s.age + "d" : "";
     return `<button class="item" type="button" data-id="${esc(s.id)}" aria-current="${selected === s.id}">
       <span class="top">${rank ? `<span class="rank">#${rank}</span>` : ""}<span class="nm">Estate of ${esc(s.c.name)}</span><span class="num">${esc(num)}</span></span>
       <span class="meta">${p ? esc(p.addr) + " · " : ""}${s.town ? esc(s.town) + ", " : ""}${esc(s.c.county)}${s.acres ? " · " + s.acres.toFixed(2) + " ac" : ""}${s.filed ? " · filed " + esc(s.filed) : ""}${!s.center ? " · not on map yet" : ""}</span>
-      <span class="meta">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span> ` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(s.c.type.split(";")[0])}</span>${s.conf ? ` <span class="tag" style="--t:${s.conf === "likely" ? "#5fd39a" : "#a3b1bf"}">${s.conf} match</span>` : ""}${s.ambiguous ? ` <span class="tag" style="--t:#ff7a6b">Common name: ${s.nTowns} towns</span>` : s.parcels.length > 1 ? ` <span class="tag" style="--t:#e7edf3">${s.parcels.length} parcels</span>` : ""}</span>
+      <span class="meta">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span> ` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(s.c.type.split(";")[0])}</span>${s.conf ? ` <span class="tag" style="--t:${s.conf === "possible" ? "#a3b1bf" : "#5fd39a"}">${{ confirmed: "confirmed", home: "address", likely: "likely", possible: "possible" }[s.conf]} match</span>` : ""}${s.ambiguous ? ` <span class="tag" style="--t:#ff7a6b">Common name: ${s.nTowns} towns</span>` : s.parcels.length > 1 ? ` <span class="tag" style="--t:#e7edf3">${s.parcels.length} parcels</span>` : ""}${sigTags(s)}</span>
     </button>`;
+  }
+  function sigTags(s) {
+    return (s.sold ? ` <span class="tag" style="--t:#ff7a6b">Sold after death</span>` : "")
+      + (s.sheriff.length ? ` <span class="tag" style="--t:#ff4d4d">Sheriff sale ${esc(s.sheriff[0].date)}</span>` : "")
+      + (s.adjSame ? ` <span class="tag" style="--t:#f0d24a">Adjoining lots</span>` : s.adjOther ? ` <span class="tag" style="--t:#f0d24a">Next to another estate</span>` : "")
+      + (s.isNew ? ` <span class="tag" style="--t:#9be564">New</span>` : "");
   }
   function renderList() {
     const vis = ES.filter(visible);
@@ -481,13 +552,13 @@ a { color: var(--pin); }
     $("#n-sites").textContent = vis.length;
     $("#n-towns").textContent = towns.length;
     ["sites", "top", "towns"].forEach((k) => $("#tab-" + k).setAttribute("aria-selected", tab === k));
-    const ranked = vis.filter((s) => s.parcels.length && !s.ambiguous).sort((a, b) => TOP_BY[TOP.by][1](b) - TOP_BY[TOP.by][1](a));
+    const ranked = vis.filter((s) => s.parcels.length && !s.ambiguous && !s.sold).sort((a, b) => TOP_BY[TOP.by][1](b) - TOP_BY[TOP.by][1](a));
     $("#n-top").textContent = ranked.length;
     const box = $("#list");
     if (tab === "top") {
       const seg = (k) => `<button type="button" data-by="${k}" aria-pressed="${TOP.by === k}">${TOP_BY[k][0]}</button>`;
       const shown = ranked.slice(0, 500);
-      box.innerHTML = `<div class="list-tools">Rank by <span class="seg">${seg("value")}${seg("acres")}${seg("newest")}</span><span>Matched estates · common-name matches left out · current filters apply</span></div>` +
+      box.innerHTML = `<div class="list-tools">Rank by <span class="seg">${seg("mkt")}${seg("value")}${seg("acres")}${seg("newest")}</span><span>Matched estates · common-name matches and sold lots left out · current filters apply</span></div>` +
         (shown.length ? shown.map((s, i) => itemHTML(s, i + 1)).join("") : `<div class="empty">No matched estates with these filters.</div>`);
       box.querySelectorAll("[data-by]").forEach((b) => (b.onclick = () => { TOP.by = b.dataset.by; renderList(); }));
       box.querySelectorAll(".item").forEach((b) => (b.onclick = () => select(b.dataset.id, true)));
@@ -516,45 +587,80 @@ a { color: var(--pin); }
   }
 
   // ------------------------------------------------------------ detail
+  const CONF_TXT = { confirmed: ["Confirmed: home address + owner name", "#5fd39a"], home: ["Decedent's address (owner not confirmed)", "#9be564"], likely: ["Likely match", "#5fd39a"], possible: ["Possible match", "#a3b1bf"] };
+  const yrs = (d) => { const m = /^(\d\d)\/(\d\d)\/(\d\d|\d{4})$/.exec(d || ""); if (!m) return null; const y = m[3].length === 2 ? 2000 + +m[3] - (+m[3] > 50 ? 100 : 0) : +m[3]; const t = new Date(y, +m[1] - 1, +m[2]); return (today - t) / 3.15576e10; };
   function renderDetail(s) {
     const c = s.c, p = s.best;
     const ll = s.center ? `${s.center.lat.toFixed(6)},${s.center.lng.toFixed(6)}` : "";
     const land = s.parcels.reduce((a, x) => a + (x.land || 0), 0);
-    const lotRows = s.parcels.map((x) => `<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}${x.qual ? " " + esc(x.qual) : ""}</dt><dd>${esc(x.addr)}, ${esc(x.muni)}<br>${esc(x.clsName || "")}${x.cls ? " (" + esc(x.cls) + ")" : ""}${x.value ? " · assessed " + money(x.value) : ""}${x.acres ? " · " + (+x.acres).toFixed(2) + " ac" : ""}${x.built ? " · built " + esc(x.built) : ""}<br>Owner of record: ${esc(x.owner)}<br><span style="color:var(--ink-3)">${esc(x.conf)} match: ${esc(x.basis || "")}</span></dd>`).join("");
+    const a = (href, label) => href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : esc(label);
+    const lotRows = s.parcels.map((x) => {
+      const deed = (x.sr1a || [])[0], own = yrs(x.deedDate);
+      const ct = CONF_TXT[x.conf] || CONF_TXT.possible;
+      return `<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}${x.qual ? " " + esc(x.qual) : ""}</dt><dd>${esc(x.addr)}, ${esc(x.muni)}<br>${esc(x.clsName || "")}${x.cls ? " (" + esc(x.cls) + ")" : ""}${x.zoning ? " · zoned " + esc(x.zoning) : ""}${x.acres ? " · " + (+x.acres).toFixed(2) + " ac" : ""}${x.built ? " · built " + esc(x.built) : ""}${x.sqft ? " · " + n0(x.sqft) + " sq ft" : ""}
+        <br>Assessed ${money(x.value)}${x.mkt ? ` · <b>est. market ${money(x.mkt)}</b> <span style="color:var(--ink-3)">(town ratio ${x.ratio}%)</span>` : ""}${x.tax ? " · taxes " + money(Math.round(x.tax)) + "/yr" : ""}
+        ${x.salePrice || x.deedDate ? `<br>Last deed ${esc(x.deedDate || "")}${x.salePrice ? " · " + money(x.salePrice) : ""}${own != null ? ` · owned ${Math.max(0, Math.floor(own))} yrs` : ""}` : ""}
+        ${x.owner ? `<br>Owner of record: ${esc(x.owner)}` : ""}${x.mail_street && x.addr && x.mail_street.replace(/\W/g, "") !== x.addr.replace(/\W/g, "") ? `<br>Tax bills mailed to: ${esc(x.mail_street)}, ${esc(x.mail_city || "")}` : ""}
+        <br><span style="color:${ct[1]}">${esc(ct[0])}</span><span style="color:var(--ink-3)">${x.basis ? ": " + esc(x.basis) : ""}</span>
+        ${(x.adj || []).map((j) => `<br><span style="color:#f0d24a">Adjoins ${j.same ? "another lot in this estate" : "the estate of " + esc(j.name)}: block ${esc(j.block)} lot ${esc(j.lot)}</span>`).join("")}</dd>`;
+    }).join("");
+    const fids = c.fiduciaries || [];
+    const contact = fids.length || c.attorney || c.home ? `<div class="sec"><h3>Who to contact</h3><dl class="kv">
+      ${fids.map((f) => `<dt>${esc(f.role || "Fiduciary")}</dt><dd>${esc(f.name)}${f.relation ? ` <span style="color:var(--ink-3)">(${esc(f.relation.toLowerCase())} of the decedent)</span>` : ""}</dd>`).join("")}
+      ${c.attorney ? `<dt>Estate attorney</dt><dd>${esc(c.attorney)}</dd>` : ""}
+      ${c.home && c.home.addr ? `<dt>Decedent's address</dt><dd>${esc(c.home.addr)}, ${esc(c.home.town)}</dd>` : ""}
+      ${!fids.length && !c.attorney ? `<dt>Executor</dt><dd style="color:var(--ink-3)">Not shown online for this county. The Surrogate's office can tell you who was appointed.</dd>` : ""}
+    </dl></div>` : `<div class="sec"><h3>Who to contact</h3><p class="desc" style="margin:0">${esc(c.county)} County doesn't show the executor online. Call the Surrogate's office with docket ${esc(c.docket)} to ask who was appointed.</p></div>`;
+    const soldRows = s.parcels.filter((x) => x.sr1a_checked).map((x) => (x.sr1a || []).length
+      ? x.sr1a.map((d) => `<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}</dt><dd style="color:${d.after ? "#ff7a6b" : "inherit"}">${d.after ? "<b>Sold / transferred after the date of death</b>" : "Deed recorded in 2026, before the date of death"}: ${esc(d.deed || "")}${d.price ? " · " + esc(d.price) : ""}${d.grantee ? " · to " + esc(d.grantee) : ""}${d.rec ? ` <span style="color:var(--ink-3)">(recorded ${esc(d.rec)})</span>` : ""}</dd>`).join("")
+      : `<dt>Block ${esc(x.block)} Lot ${esc(x.lot)}</dt><dd>No 2026 deed on file as of ${esc(x.sr1a_checked)}. <span style="color:var(--ink-3)">Deeds can take 1 to 6 months to show up.</span></dd>`).join("");
+    const sheriff = s.sheriff.map((x) => `<dt>Sheriff sale ${esc(x.date)}</dt><dd>${a(x.url, x.no + " · " + x.address)}<br><span style="color:var(--ink-3)">Plaintiff: ${esc(x.plaintiff)} · matched by ${esc(x.how)}${x.how === "defendant name" ? " (check it's the same person)" : ""}</span></dd>`).join("");
+    const signals = `<div class="sec"><h3>Deal signals</h3><dl class="kv">
+      ${soldRows || (s.parcels.length ? `<dt>Sold yet?</dt><dd style="color:var(--ink-3)">Not checked yet for ${esc(c.county)} County. So far this runs on Morris County deed records.</dd>` : "")}
+      ${sheriff || `<dt>Sheriff sale</dt><dd style="color:var(--ink-3)">None scheduled that matches this estate (checked ${esc(DATA.sheriff_checked || "")}).</dd>`}
+      ${s.adjSame || s.adjOther ? `<dt>Assemblage</dt><dd style="color:#f0d24a">${s.adjSame ? "This estate owns adjoining lots." : ""}${s.adjOther ? " A lot here touches another estate's lot." : ""}</dd>` : ""}
+    </dl></div>`;
+    const ct = CONF_TXT[s.conf];
     $("#detail").innerHTML = `
       <div class="d-head">
         <button class="x" id="d-close" type="button" aria-label="Close">×</button>
         <h2>Estate of ${esc(c.name)}</h2>
         <div class="where">${s.town ? esc(s.town) + ", " : ""}${esc(c.county)} County${p ? " · " + esc(p.addr) : ""}</div>
-        <div class="tags">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span>` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(c.type)}</span>${s.conf ? `<span class="tag" style="--t:${s.conf === "likely" ? "#5fd39a" : "#a3b1bf"}">${s.conf} match</span>` : `<span class="tag" style="--t:#ff9f1c">Not matched to a property yet</span>`}${s.ambiguous ? `<span class="tag" style="--t:#ff7a6b">Common name: owners in ${s.nTowns} towns</span>` : ""}</div>
+        <div class="tags">${s.parcels.length ? `<span class="tag" style="--t:${s.cls.hex}">${esc(s.cls.key)}</span>` : ""}<span class="tag" style="--t:${s.kind.hex}">${esc(c.type)}</span>${ct ? `<span class="tag" style="--t:${ct[1]}">${esc(ct[0])}</span>` : `<span class="tag" style="--t:#ff9f1c">Not matched to a property yet</span>`}${s.ambiguous ? `<span class="tag" style="--t:#ff7a6b">Common name: owners in ${s.nTowns} towns</span>` : ""}${sigTags(s)}</div>
       </div>
       <div class="d-body">
         <div class="figs">
+          <div class="fig"><span>Est. market value</span><b>${s.mkt ? short$(s.mkt) : "—"}</b></div>
           <div class="fig"><span>Assessed</span><b>${s.value ? short$(s.value) : "—"}</b></div>
           <div class="fig"><span>Land value</span><b>${land ? short$(land) : "—"}</b></div>
+          <div class="fig"><span>Taxes / yr</span><b>${s.tax ? short$(s.tax) : "—"}</b></div>
           <div class="fig"><span>Acres</span><b>${s.acres ? s.acres.toFixed(2) : "—"}</b></div>
-          <div class="fig"><span>Parcels</span><b>${s.parcels.length || "—"}</b></div>
           <div class="fig"><span>Year built</span><b>${p && p.built ? esc(p.built) : "—"}</b></div>
+          <div class="fig"><span>Zoning</span><b>${p && p.zoning ? esc(p.zoning) : "—"}</b></div>
           <div class="fig"><span>Days since filing</span><b>${s.age != null ? s.age : "—"}</b></div>
         </div>
         ${p && p.bldg ? `<div class="now" style="--c:${s.cls.hex}"><b>On the lot</b>${esc(p.bldg)}</div>` : ""}
         ${s.ambiguous ? `<p class="warn">This name matches property owners in ${s.nTowns} towns, so most of these are likely different people. The map pin and figures use the highest-value match only; check the deed before relying on any of them.</p>` : ""}
-        ${!s.center ? `<p class="warn">Not on the map yet: ${s.parcels.length ? "the matched parcel isn't on the state parcel map" : "no property matched to this decedent's name yet"}.</p>` : ""}
+        ${c.facility && !s.parcels.length ? `<p class="desc" style="color:var(--ink-3)">The filing lists ${esc(c.facility)}, which looks like a care facility or apartment building, so it isn't shown as the decedent's property.</p>` : ""}
+        ${c.dropped ? `<p class="desc" style="color:var(--ink-3)">${c.dropped} same-name owner${c.dropped > 1 ? "s" : ""} in other towns left out, since the filing gives the decedent's town.</p>` : ""}
+        ${!s.center ? `<p class="warn">Not on the map yet: ${s.parcels.length ? "the matched parcel isn't on the state parcel map" : "no property matched to this decedent yet"}.</p>` : ""}
+        ${signals}
+        ${contact}
         <div class="sec"><h3>Estate filing</h3><dl class="kv">
           <dt>Decedent</dt><dd>${esc(c.name)}</dd>
           <dt>Case type</dt><dd>${esc(c.type)}</dd>
           <dt>Docket</dt><dd>${esc(c.docket)}</dd>
           ${c.issued ? `<dt>Issued / filed</dt><dd>${esc(c.issued)}</dd>` : ""}
           ${c.dod ? `<dt>Date of death</dt><dd>${esc(c.dod)}</dd>` : ""}
-          <dt>Source</dt><dd>${surrLink(c) ? `<a href="${esc(surrLink(c))}" target="_blank" rel="noopener">${esc(c.county)} County Surrogate estate index ↗</a>` : esc(c.county) + " County Surrogate estate index"}</dd>
+          <dt>Source</dt><dd>${a(c.detail_url || surrLink(c), c.county + " County Surrogate " + (c.detail_url ? "case page" : "estate index"))}</dd>
         </dl></div>
-        ${s.parcels.length ? `<div class="sec"><h3>Property matched by owner name</h3><dl class="kv">${lotRows}</dl></div>` : ""}
-        ${sourcesHtml(c, s.parcels)}
-        <div class="sec"><h3>Before you reach out</h3><p class="desc" style="margin:0">Matches are by the decedent's name on tax records. Confirm ownership on the deed, then contact the executor or the estate's attorney, not the family.</p></div>
+        ${s.parcels.length ? `<div class="sec"><h3>Property</h3><dl class="kv">${lotRows}</dl></div>` : ""}
+        ${sourcesHtml(c, s.parcels, s)}
+        <div class="sec"><h3>Before you reach out</h3><p class="desc" style="margin:0">Confirm ownership on the deed, then contact the executor or the estate's attorney, not the family. Market value is the assessment divided by the town's 2026 state ratio, a rough guide only.</p></div>
         <div class="links">
           ${ll ? `<a href="https://www.google.com/maps/search/?api=1&query=${ll}" target="_blank" rel="noopener">Google Maps</a>
           <a href="https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll}" target="_blank" rel="noopener">Street View</a>` : ""}
-          ${surrLink(c) ? `<a href="${esc(surrLink(c))}" target="_blank" rel="noopener">Surrogate index</a>` : ""}
+          ${surrLink(c) ? `<a href="${esc(c.detail_url || surrLink(c))}" target="_blank" rel="noopener">Surrogate record</a>` : ""}
         </div>
       </div>`;
     $("#d-close").onclick = closeDetail;
@@ -625,12 +731,16 @@ a { color: var(--pin); }
     }
   }
   function exportCSV() {
-    const cols = ["county", "town", "decedent", "case_type", "docket", "issued", "date_of_death", "days_since_filing", "address", "municipality", "block", "lot", "qual", "class", "class_name", "assessed", "acres", "year_built", "owner_of_record", "match", "match_basis", "lat", "lon"];
+    const cols = ["county", "town", "decedent", "case_type", "docket", "issued", "date_of_death", "days_since_filing", "executor", "executor_relation", "attorney", "decedent_address", "address", "municipality", "block", "lot", "qual", "class", "class_name", "zoning", "assessed", "est_market_value", "annual_taxes", "acres", "year_built", "bldg_sqft", "last_deed_date", "last_sale_price", "owner_of_record", "tax_bill_mailing", "match", "match_basis", "sold_after_death", "sheriff_sale", "adjoining_estate_lots", "lat", "lon", "surrogate_record"];
     const rows = [];
     ES.filter(visible).forEach((s) => {
-      const base = { county: s.c.county, town: s.town, decedent: s.c.name, case_type: s.c.type, docket: s.c.docket, issued: s.c.issued, date_of_death: s.c.dod, days_since_filing: s.age ?? "" };
+      const f = (s.c.fiduciaries || [])[0] || {};
+      const base = { county: s.c.county, town: s.town, decedent: s.c.name, case_type: s.c.type, docket: s.c.docket, issued: s.c.issued, date_of_death: s.c.dod, days_since_filing: s.age ?? "",
+        executor: (s.c.fiduciaries || []).map((x) => x.name).join("; "), executor_relation: f.relation || "", attorney: s.c.attorney || "",
+        decedent_address: s.c.home ? `${s.c.home.addr}, ${s.c.home.town}` : "", sold_after_death: s.sold ? "yes" : "",
+        sheriff_sale: s.sheriff.map((x) => `${x.date} ${x.no}`).join("; "), surrogate_record: s.c.detail_url || surrLink(s.c) };
       if (!s.parcels.length) rows.push(base);
-      s.parcels.forEach((p) => rows.push({ ...base, address: p.addr, municipality: p.muni, block: p.block, lot: p.lot, qual: p.qual, class: p.cls, class_name: p.clsName, assessed: p.value, acres: p.acres, year_built: p.built, owner_of_record: p.owner, match: p.conf, match_basis: p.basis, lat: p.lat, lon: p.lon }));
+      s.parcels.forEach((p) => rows.push({ ...base, address: p.addr, municipality: p.muni, block: p.block, lot: p.lot, qual: p.qual, class: p.cls, class_name: p.clsName, zoning: p.zoning || "", assessed: p.value, est_market_value: p.mkt || "", annual_taxes: p.tax ? Math.round(p.tax) : "", acres: p.acres, year_built: p.built, bldg_sqft: p.sqft || "", last_deed_date: p.deedDate || "", last_sale_price: p.salePrice || "", owner_of_record: p.owner, tax_bill_mailing: p.mail_street ? `${p.mail_street}, ${p.mail_city || ""}` : "", match: p.conf, match_basis: p.basis, adjoining_estate_lots: (p.adj || []).map((j) => `${j.name} B${j.block} L${j.lot}`).join("; "), lat: p.lat, lon: p.lon }));
     });
     const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const csv = [cols.join(","), ...rows.map((r) => cols.map((c) => q(r[c])).join(","))].join("\n");
@@ -639,7 +749,33 @@ a { color: var(--pin); }
     a.download = `nj-estates-${new Date().toLocaleDateString("en-CA")}.csv`;
     document.body.appendChild(a); a.click(); a.remove();
   }
+  function openAlert() {
+    const counties = [...new Set(ES.map((s) => s.c.county))].sort();
+    const ck = (name, v, on) => `<label style="display:inline-flex;gap:5px;margin:0;color:var(--ink)"><input type="checkbox" name="${name}" value="${esc(v)}"${on ? " checked" : ""}>${esc(v)}</label>`;
+    $("#alert-form").innerHTML = `
+      <label>Counties (none checked = all)</label><div class="checks">${counties.map((c) => ck("al-county", c, ALERT.counties.includes(c))).join("")}</div>
+      <label for="al-towns">Towns, comma separated (blank = all)</label><input type="text" id="al-towns" value="${esc(ALERT.towns)}" placeholder="e.g. Mendham, Chester, Edison">
+      <label>Property types (none checked = all)</label><div class="checks">${CLASSES.map((c) => ck("al-cls", c.key, ALERT.classes.includes(c.key))).join("")}</div>
+      <label for="al-mkt">Min. est. market value $</label><input type="number" id="al-mkt" min="0" step="50000" value="${esc(ALERT.minMkt)}">
+      <label for="al-acres">Min. acres</label><input type="number" id="al-acres" min="0" step="0.25" value="${esc(ALERT.minAcres)}">`;
+    $("#alert-dlg").hidden = false;
+    $("#al-towns").focus();
+  }
+  function saveAlert(clear) {
+    const vals = (n) => [...document.querySelectorAll(`input[name=${n}]:checked`)].map((i) => i.value);
+    ALERT = clear ? { counties: [], towns: "", minVal: "", minMkt: "", minAcres: "", classes: [] }
+      : { counties: vals("al-county"), towns: $("#al-towns").value, minVal: "", minMkt: $("#al-mkt").value, minAcres: $("#al-acres").value, classes: vals("al-cls") };
+    LS.set("alert", ALERT);
+    $("#alert-dlg").hidden = true;
+    if (!clear) state.sig.add("alert"); else state.sig.delete("alert");
+    renderFilters(); refresh(true);
+  }
   function wire() {
+    $("#alert-btn").onclick = openAlert;
+    $("#alert-save").onclick = () => saveAlert(false);
+    $("#alert-clear").onclick = () => saveAlert(true);
+    $("#alert-dlg").addEventListener("click", (e) => { if (e.target.id === "alert-dlg") $("#alert-dlg").hidden = true; });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("#alert-dlg").hidden = true; });
     $("#q").addEventListener("input", (e) => { state.q = e.target.value.trim().toLowerCase(); refresh(); });
     $("#county").addEventListener("change", (e) => { state.county = e.target.value; state.town = ""; $("#town").value = ""; refreshTowns(); refresh(true); });
     $("#town").addEventListener("change", (e) => { state.town = e.target.value; refresh(true); });
@@ -662,7 +798,11 @@ a { color: var(--pin); }
     build(d, pg || { features: [] });
     wire();
     renderFilters(); renderLegend(); renderFoot();
+    LS.set("lastVisit", d.generated);
     refresh();
+    const hasAlert = ALERT.counties.length || ALERT.towns || ALERT.minMkt || ALERT.minAcres || ALERT.classes.length;
+    const fresh = ES.filter((s) => s.isNew && s.parcels.length && (!hasAlert || alertHit(s))).length;
+    if (LAST_VISIT && fresh) note(`${fresh} new estate${fresh > 1 ? "s" : ""}${hasAlert ? " match your alert" : " since your last visit"}. Turn on “${hasAlert ? "My alert" : "New since last visit"}” to see them.`);
     const all = ES.filter((s) => s.center);
     if (all.length) map.fitBounds(L.latLngBounds(all.map((s) => s.center)).pad(0.3), { maxZoom: 16 });
     if (window.matchMedia("(max-width: 760px)").matches) $("#side").classList.add("collapsed");
