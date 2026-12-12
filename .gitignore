@@ -1,5 +1,6 @@
-data/
+/data/
 *.csv
 __pycache__/
 .env
 site/data.json
+site/parcels.geojson
