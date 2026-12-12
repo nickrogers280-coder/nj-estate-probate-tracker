@@ -206,7 +206,9 @@ for c in cases:
         continue
     home_codes = {h.get("PCL_MUN") for h in hits}
     for h in hits:
-        same = next((p for p in c["parcels"] if nb(p["block"]) == nb(h["PCLBLOCK"]) and nb(p["lot"]) == nb(h["PCLLOT"])
+        if any(p.get("home") and nb(p["block"]) == nb(h["PCLBLOCK"]) and nb(p["lot"]) == nb(h["PCLLOT"]) for p in c["parcels"]):
+            continue  # duplicate record for a lot already added
+        same = next((p for p in c["parcels"] if not p.get("home") and p.get("owner") and nb(p["block"]) == nb(h["PCLBLOCK"]) and nb(p["lot"]) == nb(h["PCLLOT"])
                      and (p.get("code") in (None, h.get("PCL_MUN")))), None)
         if same:
             same.update(conf="confirmed", basis="decedent's listed address and owner name both match", home=True)
@@ -237,7 +239,9 @@ facility = 0
 for c in cases:
     keep = []
     for p in c["parcels"]:
-        if p.get("conf") == "home" and (shared[key(p)] > 1 or str(p.get("cls", "")).startswith("15") or p.get("cls") == "4C"):
+        # an address-only match counts only on a home, vacant land or farm lot; anything else
+        # (assisted living, nursing homes, apartment and commercial buildings) needs the owner name too
+        if p.get("conf") == "home" and (shared[key(p)] > 1 or str(p.get("cls", "")) not in ("2", "1", "3A", "3B")):
             facility += 1
             c["facility"] = p.get("addr")
             continue
